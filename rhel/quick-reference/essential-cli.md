@@ -130,8 +130,12 @@ export PATH="$PATH:/opt/McAfee/agent/bin"
 Set the file owner and permissions after creating or modifying the file:
 
 ```bash
+# Set ownership and standard DAC permissions
 chown root:root /etc/profile.d/custom_env.sh
 chmod 0644 /etc/profile.d/custom_env.sh
+
+# Force SELinux to apply the correct policy-defined context (Crucial Step)
+restorecon -v /etc/profile.d/custom_env.sh
 ```
 
 The file must be readable by users whose login shells source `/etc/profile`. The `0644` mode allows `root` to modify the file while allowing other users to read it.
