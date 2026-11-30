@@ -6,7 +6,7 @@ grand_parent: RHEL
 nav_order: 19
 ---
 
-# fapolicyd: File Access Policy Daemon (Admin Guide)
+# fapolicyd: File Access Policy Daemon
 
 ## Overview
 
