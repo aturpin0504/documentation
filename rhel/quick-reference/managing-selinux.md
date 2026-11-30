@@ -113,13 +113,16 @@ semanage fcontext -l | grep /web
 | `httpd_sys_script_exec_t` | Apache CGI scripts. |
 | `ssh_port_t` | SSH service ports. |
 
-### Context Inheritance Rules
+### Context Inheritance & File Creation Rules
 
-| Action | Result |
-|---|---|
-| Create a new file | Inherits the parent directory's context. |
-| Copy a file with `cp` | Inherits the destination directory's context. |
-| Move a file with `mv` | Retains the original source context. |
+| Action / Method | SELinux Context Behavior | Resulting Context |
+|---|---|---|
+| **Created directly in place** (e.g., `touch`, `nano`, `echo >`) | **Inherits parent directory policy.** The process writes a new file directly into the target path. | Inherits the destination directory's default context. |
+| **Copied into place** (e.g., `cp /tmp/file /etc/`) | **Treated as a new file creation.** The copy utility creates a new destination file and writes the source content into it. | Inherits the destination directory's default context. |
+| **Moved into place** (e.g., `mv /tmp/file /etc/`) | **Retains original source context.** The filesystem simply updates directory pointers rather than recreating the file. | Retains the original source context (often causing permission blocks). |
+
+{: .important }
+> **Best Practice:** When writing deployment scripts, always run `restorecon -v <file>` after creating, copying, or moving configurations to ensure the system-defined policy context is applied.
 
 ## Port Label Management
 
