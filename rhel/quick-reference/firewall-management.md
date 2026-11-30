@@ -48,6 +48,84 @@ A **zone** is a collection of firewall rules applied to incoming traffic based o
 | `trusted` | Accepts all connections. |
 | `external` | Supports NAT masquerading for routers or external-facing interfaces. |
 
+### ICMP in the `drop` Zone
+
+The `drop` zone drops incoming traffic that does not match an explicit allow rule, including ICMP traffic. Unlike the `block` zone, it does not send a rejection response.
+
+Use one of the following approaches to allow ICMP traffic in the `drop` zone.
+
+#### Option 1: Allow Selected ICMP Types
+
+Use ICMP block inversion when only specific ICMP message types should be allowed. With inversion enabled, the ICMP types listed as blocks are treated as allowed; all other ICMP types remain blocked or dropped.
+
+Before creating an ICMP exception, verify whether the ICMP type applies to IPv4, IPv6, or both:
+
+```bash
+firewall-cmd --info-icmptype=echo-request
+```
+
+For example, to allow inbound ping requests:
+
+```bash
+# Confirm whether echo-request applies to IPv4, IPv6, or both
+firewall-cmd --info-icmptype=echo-request
+
+# Enable ICMP block inversion
+firewall-cmd --permanent --zone=drop --add-icmp-block-inversion
+
+# Allow echo-request traffic
+firewall-cmd --permanent --zone=drop --add-icmp-block=echo-request
+
+# Apply the permanent configuration
+firewall-cmd --reload
+```
+
+Verify the configuration:
+
+```bash
+firewall-cmd --zone=drop --query-icmp-block-inversion
+firewall-cmd --zone=drop --list-icmp-blocks
+```
+
+Test the configuration from another host:
+
+```bash
+# Test IPv4 ping
+ping <server-ipv4-address>
+
+# Test IPv6 ping
+ping6 <server-ipv6-address>
+```
+
+{: .note }
+> With ICMP block inversion enabled, the `--add-icmp-block` command is counterintuitive: it identifies ICMP types to allow rather than types to block. The installed `echo-request` type commonly supports both IPv4 and IPv6, but verify this with `firewall-cmd --info-icmptype=echo-request`.
+
+#### Option 2: Allow All ICMP by Protocol
+
+Use protocol rules when the zone should allow all ICMP message types.
+
+To allow all IPv4 ICMP traffic:
+
+```bash
+firewall-cmd --permanent --zone=drop --add-protocol=icmp
+```
+
+To allow all IPv6 ICMP traffic:
+
+```bash
+firewall-cmd --permanent --zone=drop --add-protocol=ipv6-icmp
+```
+
+Apply and verify the configuration:
+
+```bash
+firewall-cmd --reload
+firewall-cmd --zone=drop --list-protocols
+```
+
+{: .warning }
+> Adding `icmp` or `ipv6-icmp` allows all ICMP message types for the applicable protocol, not only ping (`echo-request`). Use ICMP block inversion when only selected ICMP types should be permitted. Avoid broadly blocking ICMPv6 without validating network behavior, because IPv6 relies on ICMPv6 for functions beyond ping.
+
 ## Runtime vs. Persistent Configuration
 
 | Configuration Type | Behavior |
