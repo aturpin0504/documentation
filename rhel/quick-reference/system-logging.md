@@ -78,8 +78,9 @@ logger -p user.notice "Custom application status message"
 | `-p <priority>` | Filter by priority, such as `err`, `warning`, or `crit` |
 | `-u <unit>` | Show messages for a specific `systemd` unit |
 | `--since` / `--until` | Filter by relative or absolute time |
-| `-k` | Show kernel messages |
+| `-k` / `--dmesg` | Show kernel messages only |
 | `-b` / `-b -1` | Show messages from the current boot or previous boot |
+| `-o <format>` | Set the output format; for example, `-o verbose` displays all available journal fields for each entry |
 | `--disk-usage` | Show disk space used by persistent and runtime journals |
 | `--flush` | Move volatile journal entries to persistent storage when configured |
 
@@ -105,8 +106,20 @@ journalctl -b -p err
 # Show kernel messages
 journalctl -k
 
+# Show kernel messages using the long option
+journalctl --dmesg
+
 # Show messages from the previous boot
 journalctl -b -1
+
+# Display entries with all available journal fields
+journalctl -o verbose
+
+# Display entries as JSON
+journalctl -o json
+
+# Display entries in a more compact format
+journalctl -o short-iso
 
 # Filter by time
 journalctl --since yesterday
@@ -114,8 +127,24 @@ journalctl --since today
 journalctl --since "2019-06-08 09:00:00"
 journalctl --since "09:00:00" --until "15:00:00"
 
+# Show logs for a service since a specific time
+journalctl -u sshd.service --since "1 hour ago"
+
+# Show the last 50 kernel messages from the current boot
+journalctl -k -b -n 50
+
+# Show warnings and higher-priority messages
+journalctl -p warning
+
 # Display journal disk usage
 journalctl --disk-usage
+
+# Rotate journal files, then remove archived journals older than seven days
+journalctl --rotate
+journalctl --vacuum-time=7d
+
+# Remove archived journals until they use no more than 500 MB
+journalctl --vacuum-size=500M
 ```
 
 ## Making `journald` Persistent
@@ -123,29 +152,11 @@ journalctl --disk-usage
 Persistent journal storage saves logs under `/var/log/journal/` so they remain available after a reboot.
 
 {: .note }
-> Verify the local configuration and organizational logging baseline before making changes. Persistent storage may be configured through the default `Storage=auto` behavior, an explicit `Storage=persistent` setting, or an approved configuration-management process.
-
-### Verify Current Configuration
-
-```bash
-# Check for an explicit Storage setting in the main configuration file
-grep -E '^[[:space:]]*Storage=' /etc/systemd/journald.conf
-
-# Check for Storage settings in configuration drop-in files
-grep -R -E '^[[:space:]]*Storage=' \
-  /etc/systemd/journald.conf.d/ 2>/dev/null
-
-# Check whether the persistent journal directory exists,
-# including ownership, permissions, and SELinux context
-ls -ldZ /var/log/journal
-
-# Display current journal disk use
-journalctl --disk-usage
-```
+> Verify the approved organizational logging baseline before making changes. On RHEL 9, use `journalctl --flush` after enabling persistent storage to move current runtime journal entries to disk.
 
 ### Enable Persistent Storage
 
-Prefer a configuration drop-in rather than editing the primary `/etc/systemd/journald.conf` file directly.
+Prefer a drop-in file rather than editing `/etc/systemd/journald.conf` directly.
 
 ```bash
 # Create the journald drop-in directory if needed
@@ -156,55 +167,178 @@ cat > /etc/systemd/journald.conf.d/60-persistent-storage.conf <<'EOF'
 [Journal]
 Storage=persistent
 EOF
-```
 
-Create the persistent journal directory and apply the system-defined ownership and permissions:
-
-```bash
-# Create the persistent journal directory
-mkdir -p /var/log/journal
-
-# Apply the system-defined directory configuration
-systemd-tmpfiles --create --prefix /var/log/journal
-```
-
-### Verify Ownership, Permissions, and SELinux Context
-
-```bash
-# Display owner, group, numeric mode, and SELinux context
-ls -ldZ /var/log/journal
-
-# Display the SELinux context expected for this path
-matchpathcon /var/log/journal
-
-# Restore the policy-defined SELinux context recursively if needed
-restorecon -RFv /var/log/journal
-```
-
-{: .note }
-> Do not normally set ownership, mode, SGID, or SELinux labels manually for `/var/log/journal`. `systemd-tmpfiles` applies the system-defined directory configuration, and `restorecon` applies the SELinux context defined by the local policy.
-
-### Apply and Verify Persistent Logging
-
-```bash
-# Restart journald to apply configuration changes
+# Apply the configuration change
 systemctl restart systemd-journald
 
-# Flush volatile journal data to persistent storage
+# Move current runtime journal entries to persistent storage
 journalctl --flush
+```
 
-# Verify persistent journal files exist
+### Verify Persistent Storage
+
+```bash
+# Confirm the persistent journal directory exists
+ls -ldZ /var/log/journal
+
+# Confirm persistent journal files exist
 find /var/log/journal -type f -name '*.journal' -ls
 
 # Display journal disk usage
 journalctl --disk-usage
 
-# View logs from the current boot
-journalctl -b
+# List available boots; multiple entries indicate persistent journals
+journalctl --list-boots
 ```
 
-{: .warning }
-> Do not use `chcon` as the normal method for labeling `/var/log/journal`. Use `restorecon` so the directory receives the label defined by the installed SELinux policy. A manual `chcon` label can be lost during a filesystem relabel.
+{: .note }
+> Do not normally set ownership, permissions, or SELinux labels on `/var/log/journal` manually. When `Storage=persistent` is configured, `systemd-journald` creates and manages the persistent journal hierarchy as needed.
+
+## `rsyslogd` Configuration
+
+`rsyslogd` processes messages using rules that generally contain three parts:
+
+1. **Facility** — the message source or category.
+2. **Priority** — the severity threshold for messages to match.
+3. **Destination** — where matching messages are written or forwarded.
+
+The general rule format is:
+
+```text
+facility.priority    destination
+```
+
+For example:
+
+```rsyslog
+authpriv.*    /var/log/secure
+```
+
+This rule writes all priorities (`*`) from the `authpriv` facility to `/var/log/secure`.
+
+| File or Directory | Purpose |
+|---|---|
+| `/etc/rsyslog.conf` | Main `rsyslogd` configuration file. |
+| `/etc/rsyslog.d/` | Directory for custom `rsyslogd` configuration files. Local drop-in configuration files are commonly stored here. |
+
+### `rsyslogd` Facilities
+
+| Facility | Common Use |
+|---|---|
+| `auth` / `authpriv` | Authentication and authorization messages. |
+| `cron` | Cron service messages. |
+| `daemon` | Generic daemon messages. |
+| `kern` | Kernel messages. |
+| `mail` | Email-related messages. |
+| `syslog` | Messages generated by the syslog service itself. |
+| `user` | User-space application messages. |
+| `local0` through `local7` | Custom application or organizational facility assignments. |
+
+### `rsyslogd` Priorities
+
+Priorities are ordered from most severe (`emerg`) to least severe (`debug`). A selector such as `*.warning` matches `warning` messages and all more-severe priorities.
+
+| Priority | Description |
+|---|---|
+| `emerg` | System is unusable. |
+| `alert` | Immediate action is required. |
+| `crit` | Critical condition. |
+| `err` | Error condition. |
+| `warning` | Warning condition. |
+| `notice` | Normal but significant condition. |
+| `info` | Informational message. |
+| `debug` | Debug-level message; maximum detail. |
+
+### `rsyslogd` Destinations
+
+| Destination Type | Example | Purpose |
+|---|---|---|
+| Local log file | `/var/log/custom.log` | Write matching messages to a local file. |
+| Remote syslog server over UDP | `@logserver.example.mil:514` | Forward matching messages using UDP. |
+| Remote syslog server over TCP | `@@logserver.example.mil:514` | Forward matching messages using TCP. |
+| User terminal | `root` | Send matching messages to a logged-in user. |
+| All logged-in users | `*` | Send matching messages to all logged-in users. |
+
+### `rsyslog.conf` Rule Examples
+
+```rsyslog
+# Write all authentication and authorization messages to /var/log/secure
+authpriv.*    /var/log/secure
+
+# Write all mail messages to /var/log/maillog
+mail.*        /var/log/maillog
+
+# Write all cron messages to /var/log/cron
+cron.*        /var/log/cron
+
+# Write local1 errors and more-severe messages to a custom log
+local1.err    /var/log/custom.log
+
+# Write all facilities at warning priority and higher to a custom log
+*.warning     /var/log/warnings.log
+
+# Forward local0 messages to a remote syslog server using TCP
+local0.*      @@logserver.example.mil:514
+```
+
+{: .note }
+> A priority selector normally includes the specified priority and all more-severe priorities. For example, `local1.err` matches `err`, `crit`, `alert`, and `emerg`. Use `local1.=err` to match only the `err` priority.
+
+Restart `rsyslog` after modifying its configuration:
+
+```bash
+systemctl restart rsyslog
+```
+
+## Log Rotation with `logrotate`
+
+`logrotate` manages log-file growth by periodically rotating, compressing, retaining, and removing older log files. This helps prevent logs from consuming all available disk space while retaining logs for the period required by the approved logging baseline.
+
+| Configuration | Purpose |
+|---|---|
+| `/etc/logrotate.conf` | Main `logrotate` configuration file. |
+| `/etc/logrotate.d/` | Directory containing service-specific log rotation settings. |
+| `/etc/logrotate.d/rsyslog` | Common location for the `rsyslog` log rotation policy. |
+
+Common `logrotate` directives include:
+
+| Directive | Purpose |
+|---|---|
+| `daily`, `weekly`, `monthly` | Set the rotation frequency. |
+| `rotate <count>` | Retain the specified number of rotated log files. |
+| `size <size>` | Rotate a log after it reaches a specified size. |
+| `compress` | Compress rotated log files. |
+| `missingok` | Do not treat a missing log file as an error. |
+| `notifempty` | Do not rotate an empty log file. |
+| `create <mode> <owner> <group>` | Create a new log file with the specified permissions and ownership after rotation. |
+
+Example custom rotation policy:
+
+```conf
+/var/log/custom.log {
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+    create 0640 root root
+}
+```
+
+Test a `logrotate` configuration without making changes:
+
+```bash
+logrotate -d /etc/logrotate.conf
+```
+
+Force rotation for testing only when authorized:
+
+```bash
+logrotate -f /etc/logrotate.conf
+```
+
+{: .note }
+> Use the approved retention period, disk-space limits, permissions, and centralized logging requirements for the system. Do not replace an organization-managed `logrotate` policy without coordination.
 
 ## Audit Log Commands
 
@@ -235,64 +369,3 @@ aureport --auth --failed
 aureport --failed
 aureport -x --summary
 ```
-
-## `rsyslogd` Configuration
-
-| File or Directory | Purpose |
-|---|---|
-| `/etc/rsyslog.conf` | Main `rsyslogd` configuration file. |
-| `/etc/rsyslog.d/` | Directory for custom `rsyslogd` configuration files. |
-
-### `rsyslogd` Facilities
-
-| Facility | Common Use |
-|---|---|
-| `auth` / `authpriv` | Authentication-related messages. |
-| `cron` | Cron service messages. |
-| `daemon` | Generic daemon messages. |
-| `kern` | Kernel messages. |
-| `mail` | Email-related messages. |
-| `user` | User-space application messages. |
-| `local0` through `local7` | Custom application or organizational facility assignments. |
-
-### `rsyslogd` Priorities
-
-| Priority | Description |
-|---|---|
-| `debug` | Debug messages; maximum detail. |
-| `info` | Informational messages for normal operation. |
-| `notice` | Normal but potentially noteworthy messages. |
-| `warning` | Suboptimal condition without a confirmed error. |
-| `err` | Non-critical error. |
-| `crit` | Critical error. |
-| `alert` | Service availability may be ending. |
-| `emerg` | Service availability has ended or the system is unusable. |
-
-### `rsyslog.conf` Rule Examples
-
-```rsyslog
-# Write all authentication and authorization messages to /var/log/secure
-authpriv.* /var/log/secure
-
-# Write all mail messages to /var/log/maillog
-mail.* /var/log/maillog
-
-# Write all cron messages to /var/log/cron
-cron.* /var/log/cron
-
-# Write local1 facility errors to a custom log
-local1.error /var/log/custom.log
-```
-
-Restart `rsyslog` after modifying its configuration:
-
-```bash
-systemctl restart rsyslog
-```
-
-## Log Rotation with `logrotate`
-
-| Configuration | Purpose |
-|---|---|
-| `/etc/logrotate.conf` | Main `logrotate` configuration file. |
-| `/etc/logrotate.d/` | Service-specific log rotation settings. |
