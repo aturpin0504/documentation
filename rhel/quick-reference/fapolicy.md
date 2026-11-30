@@ -22,6 +22,20 @@ At runtime, `fapolicyd` consumes kernel `fanotify` events: when a process attemp
 
 ---
 
+## Core Components & Trust
+
+The `fapolicyd` framework relies on a built-in trust database and dynamic package manager integration to determine what is safe to run.
+
+| Component / Concept | Function & Integration |
+|---|---|
+| **`fapolicyd` service** | The system daemon that intercepts, evaluates, and enforces execution requests. |
+| **Command-Line Tools** | Utilities like `fapolicyd-cli` and `fagenrules` used for rule management, database updates, and testing. |
+| **The Concept of "Trust"** | A binary or script is "trusted" if it was installed by the system package manager and registered in the system RPM database (`RPMDB`). |
+| **`rpm-plugin-fapolicyd`** | Automatically registers package updates handled by `dnf` or `rpm` and updates the daemon's trust list dynamically. |
+| **Custom/Non-RPM Apps** | Executables or scripts added outside of the package manager are **untrusted by default**. They require local trust entries or custom rules to run. |
+
+---
+
 ## Configuration Files (Generated vs. Manual)
 
 When working as `root` (for example, after `sudo -i`), some files are managed by CLI tools while others are edited manually:
