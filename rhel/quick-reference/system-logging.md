@@ -14,7 +14,6 @@ nav_order: 10
 |---|---|
 | `rsyslogd` | Enhanced syslog daemon that writes persistent text log files under `/var/log`. |
 | `systemd-journald` | `systemd` integrated logging service that stores messages in binary journal format. |
-| `auditd` | Auditing service for detailed event tracing; SELinux audit events are recorded through the Linux audit subsystem. |
 
 ### When to Use Each Logging Tool
 
@@ -22,11 +21,9 @@ nav_order: 10
 |---|---|
 | `journalctl` | Troubleshooting services, boot issues, and real-time system events. |
 | `/var/log/*` files | Persistent logs, scripts, and text processing with tools such as `grep`, `awk`, and `sed`. |
-| `ausearch` / `aureport` | Security events, SELinux denials, compliance auditing, and STIG-related review. |
 
 1. **`systemd-journald`** collects messages from `systemd` services, kernel messages, and application `stdout`/`stderr`.
 2. **`rsyslog`** receives messages forwarded from `journald` and writes them to persistent text logs under `/var/log`.
-3. **`auditd`** operates through the kernel audit subsystem and records audit events in `/var/log/audit/audit.log`.
 
 ## Common Log Files
 
@@ -34,7 +31,6 @@ nav_order: 10
 |---|---|
 | `/var/log/messages` | Generic system log; many system messages are written here. |
 | `/var/log/secure` | Authentication-related messages and errors. |
-| `/var/log/audit/audit.log` | Linux audit messages, including SELinux audit events. |
 | `/var/log/boot.log` | System startup messages. |
 | `/var/log/dmesg` | Kernel log messages. |
 | `/var/log/maillog` | Mail-related messages. |
@@ -339,33 +335,3 @@ logrotate -f /etc/logrotate.conf
 
 {: .note }
 > Use the approved retention period, disk-space limits, permissions, and centralized logging requirements for the system. Do not replace an organization-managed `logrotate` policy without coordination.
-
-## Audit Log Commands
-
-```bash
-# Search for SELinux denials
-ausearch -m AVC
-ausearch -m AVC -ts recent -i
-
-# Search for login attempts
-ausearch -m USER_LOGIN
-ausearch -m USER_LOGIN -ts today -i
-ausearch -ts recent -m USER_LOGIN -i
-
-# Search access to a specific file
-ausearch -f /etc/passwd -i
-
-# Search activity by UID
-ausearch -ui 1000
-
-# Show today's or recent audit events
-ausearch -ts today
-ausearch -ts recent -i
-
-# Generate summary, authentication, failed, or executable reports
-aureport
-aureport --auth
-aureport --auth --failed
-aureport --failed
-aureport -x --summary
-```
