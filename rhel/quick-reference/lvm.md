@@ -3,7 +3,7 @@ layout: default
 title: LVM
 parent: Quick Reference
 grand_parent: RHEL
-nav_order: 17
+nav_order: 18
 ---
 
 # Understanding Logical Volume Manager (LVM)

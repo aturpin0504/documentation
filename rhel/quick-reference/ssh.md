@@ -3,7 +3,7 @@ layout: default
 title: SSH & SFTP
 parent: Quick Reference
 grand_parent: RHEL
-nav_order: 14
+nav_order: 15
 ---
 
 # SSH Management and Hardening
