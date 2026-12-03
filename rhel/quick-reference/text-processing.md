@@ -10,6 +10,10 @@ nav_order: 3
 
 Text viewing, filtering, editing, and stream-processing tools for RHEL.
 
+> **Scope:** RHEL 8–10 systems using Bash.
+>
+> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless otherwise noted, commands that modify system state are intended to run from the resulting root shell.
+
 ## Text Viewing Tools
 
 | Task | Command |
@@ -27,9 +31,13 @@ Text viewing, filtering, editing, and stream-processing tools for RHEL.
 | Show the last 20 lines | `tail -n 20 file.txt` |
 | Follow updates to a file | `tail -f /var/log/messages` |
 | Follow a file by name after log rotation | `tail -F /var/log/messages` |
+| Display the current boot's journal | `journalctl -b` |
+| Follow current journal entries | `journalctl -f` |
 
 {: .tip }
-> Use `less` rather than `cat` for large files. Use `q` to exit `less` or stop `tail -f` and `tail -F`.
+> Use `less` rather than `cat` for large files. Use `q` to exit `less` and `Ctrl-c` to stop `tail -f`, `tail -F`, or `journalctl -f`.
+>
+> `/var/log/messages` is present only when `rsyslog` or another logging configuration writes to that file. Use `journalctl` when system logs are retained only in the systemd journal.
 
 ## `less` Navigation
 
@@ -70,7 +78,9 @@ Text viewing, filtering, editing, and stream-processing tools for RHEL.
 | Extract characters 1 through 10 | `cut -c 1-10 file.txt` |
 
 {: .note }
-> `cut` treats every individual space as a delimiter. When columns are separated by variable whitespace or tabs, such as `ls -l`, `ps`, or `df -h` output, use `awk` instead.
+> `cut` treats each delimiter character independently. It is best for consistently delimited input, such as `/etc/passwd` or a simple CSV file.
+>
+> When columns are separated by variable whitespace or tabs, such as `ls -l`, `ps`, or `df -h` output, use `awk` instead.
 
 ## Sorting and Deduplicating with `sort`
 
@@ -83,9 +93,11 @@ Text viewing, filtering, editing, and stream-processing tools for RHEL.
 | Sort field 3 numerically | `sort -t : -k 3,3n /etc/passwd` |
 | Sort CPU usage from highest to lowest | <code>ps aux &#124; sort -k 3,3nr</code> |
 | Sort the first field of `/etc/passwd` | <code>cut -d : -f 1 /etc/passwd &#124; sort</code> |
-| Sort human-readable directory sizes, largest first | <code>du -sh * &#124; sort -hr</code> |
+| Sort human-readable directory sizes, largest first | <code>du -sh -- * &#124; sort -hr</code> |
 | Sort and remove duplicate lines | `sort -u names.txt` |
 | Count and rank the most frequent lines | <code>sort access.log &#124; uniq -c &#124; sort -nr &#124; head -n 10</code> |
+
+> **Note:** `uniq` detects only adjacent duplicate lines. Sort input before using `uniq -c` when duplicate lines might not already be grouped together.
 
 ## `grep`: Search and Filter Text
 
@@ -99,6 +111,7 @@ Use `grep` to filter command output or files to lines matching a pattern.
 | Perform a case-insensitive search | `grep -i "text" file` |
 | Exclude matching lines | `grep -v "^#" file` |
 | Search recursively | `grep -r "text" /etc` |
+| Search recursively while ignoring binary files | `grep -rI "text" /etc` |
 | Search for multiple patterns | `grep -e "root" -e "linda" /etc/passwd` |
 | Show 5 lines after a match | `grep -A 5 "pattern" file` |
 | Show 5 lines before a match | `grep -B 5 "pattern" file` |
@@ -107,7 +120,8 @@ Use `grep` to filter command output or files to lines matching a pattern.
 | Count matching lines | `grep -c "pattern" file` |
 | Show matching filenames only | `grep -l "pattern" file1 file2` |
 | Match whole words only | `grep -w "root" /etc/passwd` |
-| Use extended regular expressions | `grep -E "error|fail|crit" /var/log/messages` |
+| Use extended regular expressions | <code>grep -E "error&#124;fail&#124;crit" /var/log/messages</code> |
+| Treat a pattern as literal text | `grep -F "literal.text[1]" file` |
 | Exclude comments and blank lines | `grep -v -e "^#" -e "^$" file` |
 
 ### Common `grep` Options
@@ -117,6 +131,7 @@ Use `grep` to filter command output or files to lines matching a pattern.
 | `-i` | Case-insensitive matching |
 | `-v` | Invert matching; exclude matching lines |
 | `-r` | Search recursively |
+| `-I` | Treat binary files as non-matching |
 | `-e` | Specify one or more patterns |
 | `-A n` | Show `n` lines after a match |
 | `-B n` | Show `n` lines before a match |
@@ -157,11 +172,11 @@ Use these expressions with `grep -E`.
 | `?` | Zero or one occurrence of the preceding expression |
 | `+` | One or more occurrences of the preceding expression |
 | `*` | Zero or more occurrences of the preceding expression |
-| `a|b` | Match `a` or `b` |
+| <code>a&#124;b</code> | Match `a` or `b` |
 | `(text)` | Group an expression |
 | `{2}` | Exactly two occurrences of the preceding expression |
 | `{1,3}` | One through three occurrences of the preceding expression |
-| `error|fail|crit` | Match `error`, `fail`, or `crit` |
+| <code>error&#124;fail&#124;crit</code> | Match `error`, `fail`, or `crit` |
 
 ## `sed`: Stream Editing and Find/Replace
 
@@ -176,11 +191,11 @@ Without `-i`, `sed` does not modify the source file. It writes the processed res
 | Print lines 10 through 20 | `sed -n '10,20p' /var/log/messages` |
 | Replace the first occurrence per line | `sed 's/old/new/' file` |
 | Replace all occurrences per line | `sed 's/old/new/g' file` |
-| Preview an in-place replacement without changing the file | `sed 's/old/new/g' file` |
+| Preview a replacement without changing the file | `sed 's/old/new/g' file` |
 | Save edited output to a separate file | `sed 's/old/new/g' file > file-new` |
 | Edit a file in place | `sed -i 's/old/new/g' file` |
 | Edit in place and create a `.bak` backup | `sed -i.bak 's/old/new/g' file` |
-| Use an alternate delimiter for paths | `sed 's|/var/www/html|/srv/www|g' httpd.conf` |
+| Use an alternate delimiter for paths | <code>sed 's&#124;/var/www/html&#124;/srv/www&#124;g' httpd.conf</code> |
 | Delete line 2 | `sed -i '2d' file` |
 | Delete lines 2 and 20 through 25 | `sed -i '2d;20,25d' file` |
 | Remove comments and blank lines from output | `sed -e '/^#/d' -e '/^$/d' file` |
@@ -193,7 +208,7 @@ For important files, preview the result before editing in place:
 sed 's/old/new/g' file
 ```
 
-To save the proposed change to a separate file for review:
+Save the proposed change to a separate file:
 
 ```bash
 sed 's/old/new/g' file > file-new
@@ -205,13 +220,17 @@ Compare the original and proposed versions:
 diff -u file file-new
 ```
 
-After reviewing the result, replace the original file:
+After reviewing the change, retain a backup and overwrite the existing file contents:
 
 ```bash
-mv file-new file
+cp -a file file.bak
+cat file-new > file
+rm -f file-new
 ```
 
-> **Warning:** Do not redirect `sed` output to the same file being read. The shell may truncate the file before `sed` can read it.
+> **Note:** Writing to the existing file with `cat file-new > file` preserves the original file's ownership, mode, and existing SELinux context. Run this procedure from the root shell only when the target file requires administrative access.
+
+> **Warning:** Do not redirect `sed` output to the same file being read. The shell can truncate the file before `sed` reads it.
 >
 > ```bash
 > # Incorrect
@@ -249,8 +268,10 @@ Use `awk` for column-based data, especially when fields are separated by variabl
 | Filter records with UID 1000 or greater | `awk -F : '$3 >= 1000 { print $1, $3 }' /etc/passwd` |
 | Print the last field on each line | `awk '{ print $NF }' file.txt` |
 | Sum values in the first column | `awk '{ sum += $1 } END { print sum }' numbers.txt` |
-| Display file system and usage percentage | <code>df -h &#124; awk '{ print $1, $5 }'</code> |
+| Display file system and usage percentage | <code>df -P / &#124; awk 'NR == 2 { print $1, $5 }'</code> |
 | Display selected fields from failed SSH logins | `awk '/Failed password/ { print $1, $2, $3, $11 }' /var/log/secure` |
+
+> **Note:** `awk` uses whitespace as its default field separator. Use `-F <delimiter>` when input uses a known delimiter, such as `:` in `/etc/passwd` or `,` in a CSV file.
 
 ## `grep` vs. `sed` vs. `awk`
 
@@ -269,8 +290,10 @@ The `vi` command opens a vi-compatible text editor. It has two primary modes:
 
 | Task | Command |
 |---|---|
-| Open a file in `vi` | `vi filename` |
+| Open a file in the default vi-compatible editor | `vi filename` |
 | Open a file in Vim, when installed | `vim filename` |
+
+> **RHEL 10 note:** `vi` starts the minimal editor provided by `vim-minimal`, even when `vim-enhanced` is installed. Use `vim` when you specifically need full Vim functionality.
 
 ### Entering and Exiting Insert Mode
 
@@ -319,10 +342,35 @@ Run these commands from Normal mode by typing `:` first.
 ## Important Tips
 
 - Use `less` rather than `cat` when reading large files.
-- Use `tail -F` rather than `tail -f` when monitoring a log that may rotate.
+- Use `tail -F` rather than `tail -f` when monitoring a log that might rotate.
+- Use `journalctl` when system logs are not written to traditional files under `/var/log`.
 - Use `awk`, rather than `cut`, when input uses variable whitespace as its field separator.
 - Use `grep -F` when searching for literal text that might contain regular-expression characters.
 - Use `grep -E` for extended regular expressions, including alternation with `|`.
 - Test `sed` commands without `-i` before editing files in place.
 - Use `sed -i.bak` when you want to retain a backup before an in-place edit.
 - Use `vi` for basic editing available on RHEL systems; use `vim` when you specifically need Vim features.
+- Use `man <command>` for installed command syntax and supported options.
+
+## References
+
+- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
+- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
+- [Red Hat Enterprise Linux 10 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/)
+- [GNU Coreutils manual](https://www.gnu.org/software/coreutils/manual/)
+- [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html)
+- [GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/)
+- `man less`
+- `man cat`
+- `man head`
+- `man tail`
+- `man wc`
+- `man cut`
+- `man sort`
+- `man uniq`
+- `man grep`
+- `man sed`
+- `man awk`
+- `man vi`
+- `man vim`
+- `man journalctl`
