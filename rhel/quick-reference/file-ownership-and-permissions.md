@@ -8,13 +8,21 @@ nav_order: 5
 
 # File Ownership and Permissions
 
+File ownership, standard permissions, special permissions, access control lists (ACLs), `umask`, and filesystem attributes for RHEL.
+
+> **Scope:** RHEL 8–10 systems using Bash.
+>
+> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless otherwise noted, commands that modify system state are intended to run from the resulting root shell.
+>
+> **Identity scope:** Local and Active Directory identities can be resolved with `getent`. Use the exact user or group name returned by `getent` when applying ACLs to AD users or groups.
+
 ## File Ownership
 
 ```bash
 # Show ownership and permissions
 ls -l
 
-# Show directory itself, not its contents
+# Show a directory itself, not its contents
 ls -ld /directory
 
 # Change user owner
@@ -38,6 +46,17 @@ chown -R user:group /dir
 
 > Use the `user:group` form for user and group ownership changes. GNU `chown` also accepts a period as a separator in some cases, but the colon form is clearer and avoids ambiguity.
 
+{: .warning }
+> **Use recursive ownership changes carefully**
+>
+> Before running `chown -R`, confirm the target directory, mounted file systems below that directory, service-account ownership requirements, and whether symbolic links require special handling.
+>
+> Review a target before changing it:
+>
+> ```bash
+> find /dir -xdev -printf '%u:%g %m %p\n'
+> ```
+
 ### File Creation Defaults
 
 - **User owner:** Normally, the user or service account that creates the file.
@@ -52,11 +71,13 @@ The system applies the first applicable permission class. When ACLs are present,
 | Order | Check | Description |
 |---|---|---|
 | 1 | User owner | If the process user is the file owner, apply the owner permissions. |
-| 2 | Named user ACL | If an ACL entry exists for the process user, apply that entry, subject to the ACL mask. |
-| 3 | Group class | If the process is a member of the owning group or any matching named-group ACLs, combine the matching group permissions and apply the ACL mask. |
+| 2 | Named user ACL | If a named ACL entry exists for the process user, apply that entry, subject to the ACL mask. |
+| 3 | Group class | If the process belongs to the owning group or a matching named-group ACL, combine matching group permissions and apply the ACL mask. |
 | 4 | Others | If no owner, named-user ACL, or matching group-class entry applies, use the `others` permissions. |
 
-> **ACL mask:** The ACL mask limits the effective permissions for named user ACLs, named group ACLs, and the owning group. It does not limit the file owner's permissions or the `others` permissions.
+> **ACL mask:** The ACL mask limits effective permissions for named user ACLs, named group ACLs, and the owning group. It does not limit the file owner's permissions or the `others` permissions.
+
+> **Root access:** The `root` account can generally bypass standard discretionary access control (DAC) permission checks. SELinux policy can still restrict root-initiated processes based on their SELinux domain and the target object's context.
 
 ## Basic Permissions
 
@@ -65,6 +86,8 @@ The system applies the first applicable permission class. When ACLs are present,
 | Read | `r` | 4 | Open and read file contents | List directory entry names |
 | Write | `w` | 2 | Modify file contents | Create, rename, or delete directory entries when combined with execute permission |
 | Execute | `x` | 1 | Run the file as a program or script | Enter or traverse the directory; access items within it when their permissions allow |
+
+> **Directory access:** Read permission lets a user list names, while execute permission lets a user traverse the directory. A user typically needs both `r` and `x` to list directory contents with metadata.
 
 ## `chmod` Numeric Mode
 
@@ -80,10 +103,25 @@ The system applies the first applicable permission class. When ACLs are present,
 
 ```bash
 # Set rwxr-xr-x
-chmod 755 file
+chmod 0755 file
 
-# Set rwxr-x--- recursively
-chmod -R 750 /dir
+# Set rwxr-x--- on a directory
+chmod 0750 /dir
+```
+
+{: .warning }
+> **Avoid indiscriminate recursive numeric modes**
+>
+> A command such as `chmod -R 0750 /dir` applies execute permission to regular files as well as directories. Use separate commands for directories and files when recursive changes are required.
+
+Example:
+
+```bash
+# Set directory permissions
+find /dir -type d -exec chmod 0750 {} +
+
+# Set regular-file permissions
+find /dir -type f -exec chmod 0640 {} +
 ```
 
 ## `chmod` Symbolic Mode
@@ -149,8 +187,12 @@ When viewing permissions with `ls -l`:
 - SUID appears as `s` or `S` in the user execute position.
 - SGID appears as `s` or `S` in the group execute position.
 - The sticky bit appears as `t` or `T` in the others execute position.
+- Uppercase `S` or `T` indicates that the special bit is set but the corresponding execute permission is not set.
 
-Uppercase `S` or `T` indicates that the special bit is set but the corresponding execute permission is not set.
+{: .warning }
+> **SUID and SGID executable files**
+>
+> Set SUID or SGID on executables only when explicitly required and approved. Verify that the file is root-owned or owned by the intended privileged account, is not writable by untrusted users, and resides on a file system that is not mounted with `nosuid`.
 
 ## Access Control Lists (ACLs)
 
@@ -174,10 +216,10 @@ ACLs provide more granular permissions than the standard user/group/other permis
 # Display ACLs, including effective permissions
 getfacl file
 
-# Grant a user read, write, and execute access
+# Grant a local user read, write, and execute access
 setfacl -m u:username:rwx file
 
-# Grant a group read and execute access to a directory
+# Grant a local group read and execute access to a directory
 setfacl -m g:groupname:rx /dir
 
 # Set the ACL mask explicitly
@@ -185,10 +227,6 @@ setfacl -m m::rw- file
 
 # Remove all permissions for others
 setfacl -m o::--- file
-
-# Apply a group ACL recursively:
-# rw for files; add x only to directories and already-executable files
-setfacl -R -m g:sales:rwX /data
 
 # Set a named-group default ACL for newly created content
 setfacl -m d:g:sales:rwx /dir
@@ -202,14 +240,69 @@ setfacl -x u:username file
 # Remove all default ACL entries from a directory
 setfacl -k /dir
 
-# Remove extended ACL entries
+# Remove all extended ACL entries
 setfacl -b file
 ```
 
 {: .note }
-> `ls -l` displays a `+` after the normal permission bits when an extended ACL is present, for example `-rwxrwx---+`. Use `getfacl file` or `getfacl /directory` to view ACL entries and effective permissions.
+> `ls -l` displays a `+` after the normal permission bits when an extended ACL is present, for example `-rwxrwx---+`.
+>
+> Use `getfacl file` or `getfacl /directory` to view ACL entries and effective permissions.
 
-### Default ACLs, SGID, and `umask`
+### ACLs for Active Directory Users and Groups
+
+Use the exact name returned by `getent` when applying an ACL to an AD identity.
+
+```bash
+# Verify AD user and group resolution
+getent passwd 'jdoe@ad.example.com'
+getent group 'Linux Server Admins@ad.example.com'
+```
+
+Grant an AD user access to a directory:
+
+```bash
+setfacl -m u:'jdoe@ad.example.com':rwx /data/project
+```
+
+Grant an AD group access to a directory. Quote the complete ACL entry when the AD group name includes spaces:
+
+```bash
+setfacl -m "g:Linux Server Admins@ad.example.com:rwx" /data/project
+```
+
+Set a default ACL for an AD group so newly created content inherits access:
+
+```bash
+setfacl -m "d:g:Linux Server Admins@ad.example.com:rwx" /data/project
+```
+
+Verify the resulting ACL:
+
+```bash
+getfacl /data/project
+```
+
+> **Note:** `setfacl` modifies access on the local RHEL file system. It does not modify Active Directory membership or AD permissions.
+
+### Recursive ACL Changes
+
+Apply recursive ACL changes separately to directories and regular files when their required permissions differ.
+
+```bash
+# Grant a local group full directory access
+find /data/sales -type d -exec setfacl -m g:sales:rwx {} +
+
+# Grant the same group read/write access to regular files
+find /data/sales -type f -exec setfacl -m g:sales:rw- {} +
+```
+
+{: .warning }
+> **Review ACL changes before applying recursively**
+>
+> Recursive ACL changes can alter access to sensitive files, nested mount points, application data, and service-managed directories. Use `find` to review the target set before applying changes.
+
+## Default ACLs, SGID, and `umask`
 
 SGID, default ACLs, and `umask` control different parts of file creation.
 
@@ -221,7 +314,7 @@ SGID, default ACLs, and `umask` control different parts of file creation.
 
 When a directory does not have a default ACL, the creating process's `umask` modifies the requested creation permissions.
 
-When a directory has a default ACL, new content inherits that ACL instead of applying `umask` in the normal manner. The creating program's requested mode can still restrict the final permissions.
+When a directory has a default ACL, new content inherits that ACL as its access ACL. The creating program's requested mode can still restrict the final permissions.
 
 For example, ordinary files are normally created with a requested mode of `666`, so they do not automatically receive execute permission even if the directory's default ACL includes `x`. New directories are normally created with a requested mode of `777` and can inherit execute permission.
 
@@ -267,9 +360,11 @@ umask 077
 | One user's interactive Bash shells | `~/.bashrc` |
 | One user's Bash login shells | `~/.bash_profile` |
 
-For system-wide configuration, follow the organization's approved RHEL baseline and account-management policy. A typical baseline uses a more restrictive `umask` for privileged accounts and may use `022` or `027` for standard accounts, depending on collaboration and security requirements.
+For system-wide configuration, follow the organization's approved RHEL baseline and account-management policy. A typical baseline uses a more restrictive `umask` for privileged accounts and can use `022` or `027` for standard accounts, depending on collaboration and security requirements.
 
-## Extended Attributes
+## Filesystem Attributes
+
+Filesystem attributes are separate from POSIX ACLs and SELinux labels. Their availability and behavior depend on the file system type and mount configuration.
 
 | Attribute | Symbol | Effect |
 |---|---|---|
@@ -278,7 +373,7 @@ For system-wide configuration, follow the organization's approved RHEL baseline 
 | No atime update | `A` | Access-time updates are disabled. |
 
 ```bash
-# List file attributes
+# List filesystem attributes
 lsattr file
 
 # Set or remove immutable attribute
@@ -293,7 +388,10 @@ chattr -a file
 chattr +A file
 ```
 
-> Extended attributes and filesystem attributes depend on the filesystem type and mount configuration. Verify support before relying on them in an operational workflow.
+{: .warning }
+> **Immutable and append-only attributes**
+>
+> Files with the immutable (`i`) or append-only (`a`) attribute can prevent expected maintenance, package updates, log rotation, configuration changes, and file deletion. Document the reason for the attribute and remove it only through the approved administrative process.
 
 ## Common Permission Scenarios
 
@@ -326,6 +424,34 @@ Verify ownership, SGID, and ACL settings:
 ```bash
 ls -ld /data/sales
 getfacl /data/sales
+```
+
+### Create an AD Group Shared Directory
+
+Use an AD group ACL when membership is managed through Active Directory.
+
+```bash
+# Verify that the RHEL host resolves the AD group
+getent group 'Linux Server Admins@ad.example.com'
+
+# Create the shared directory
+mkdir /data/ad-shared
+
+# Restrict standard ownership and permissions
+chown root:root /data/ad-shared
+chmod 0750 /data/ad-shared
+
+# Grant the AD group access to the directory
+setfacl -m "g:Linux Server Admins@ad.example.com:rwx" /data/ad-shared
+
+# Grant the AD group inherited access to newly created content
+setfacl -m "d:g:Linux Server Admins@ad.example.com:rwx" /data/ad-shared
+```
+
+Verify the result:
+
+```bash
+getfacl /data/ad-shared
 ```
 
 ### Create a Public Shared Directory
@@ -366,3 +492,32 @@ Verify the result:
 getfacl file
 getfacl /data/project
 ```
+
+## Important Tips
+
+- Use `ls -ld <directory>` to inspect a directory itself instead of listing its contents.
+- Use `getfacl` to inspect ACL entries and the ACL mask.
+- Use `getent` to confirm AD user or group resolution before applying an ACL.
+- Use SGID on collaborative directories when new content must inherit a common group owner.
+- Use default ACLs when inherited permissions must be consistent across creators with different `umask` values.
+- Use separate `find` commands for directories and regular files when recursively changing modes or ACLs.
+- Do not set SUID or SGID on executable files unless specifically required and approved.
+- Use `restorecon` when SELinux labels need to be restored after copying, moving, or restoring files.
+- Review the current mount options before relying on SUID, SGID, ACLs, or filesystem attributes.
+
+## References
+
+- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
+- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
+- [Red Hat Enterprise Linux 10: Integrating RHEL systems directly with Windows Active Directory](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/)
+- `man chmod`
+- `man chown`
+- `man getfacl`
+- `man setfacl`
+- `man acl`
+- `man umask`
+- `man lsattr`
+- `man chattr`
+- `man find`
+- `man getent`
+- `man restorecon`
