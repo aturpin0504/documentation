@@ -8,83 +8,121 @@ nav_order: 7
 
 # Package Management
 
-Daily package management with `dnf` and `rpm`, module streams, repository configuration, Satellite-managed host registration, and custom RPM package signing.
+Daily package management with `dnf` and `rpm`, Satellite-managed host content, repository inspection, and custom RPM package signing.
 
-{: .note}
-> This guide uses `dnf` as the primary package-management command. On systems where `yum` is present, it is typically a compatibility link to `dnf`.
+> **Scope:** RHEL 8–10 systems using Bash.
+>
+> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless otherwise noted, commands that modify system state are intended to run from the resulting root shell.
+>
+> **Content source:** Managed RHEL hosts obtain packages and repository metadata from approved Satellite Content Views or other approved internal repositories. Do not assume direct internet access from managed hosts.
 
-## Satellite-Managed Host Registration and Repositories
+{: .note }
+> This guide uses `dnf` as the standard package-management command across RHEL 8–10.
+>
+> On RHEL 8 and RHEL 9, `yum` might be available as a compatibility command. Use `dnf` in procedures, scripts, and documentation for consistent RHEL 8–10 administration.
 
-This section applies to RHEL hosts managed by Red Hat Satellite. For Satellite server registration, repository prerequisites, manifests, maintenance, backups, updates, and upgrades, see the **Satellite Management** reference.
+## Satellite-Managed Host Content
 
-On Satellite-managed hosts, `subscription-manager` manages Red Hat and Satellite-provided repository entitlement data. Satellite commonly controls available content through Content Views, Lifecycle Environments, and Activation Keys.
+This section covers **host-side** package-management tasks. For Satellite server registration prerequisites, manifests, repository synchronization, Content Views, Lifecycle Environments, activation-key creation, Content Credentials, maintenance, backup, and upgrades, see the **Satellite Management** reference.
+
+On Satellite-managed hosts, `subscription-manager` manages registration and repository entitlement data. Satellite controls content availability through Content Views, Lifecycle Environments, Activation Keys, repository enablement, and content overrides.
 
 ```bash
 # Register a host to Satellite using an organization and activation key
 subscription-manager register \
   --org="<organization>" \
-  --activationkey="<activation_key>"
+  --activationkey="<activation-key>"
 
 # Refresh entitlement and repository data
 subscription-manager refresh
 
-# Verify registration status
+# Display the registered system identity
+subscription-manager identity
+
+# Display host registration status
 subscription-manager status
 
 # List enabled repositories
 subscription-manager repos --list-enabled
 
-# List all repositories available to the host
+# List repositories available to the host
 subscription-manager repos --list
 
-# Temporarily enable or disable an entitled repository on the host
-subscription-manager repos --enable=<repo-id>
-subscription-manager repos --disable=<repo-id>
-
-# Inspect repositories through dnf
+# Inspect enabled repositories through DNF
 dnf repolist
+
+# Inspect enabled and disabled repositories
 dnf repolist --all
+
+# Display information about one enabled repository
 dnf repoinfo <repo-id>
 
 # Unregister a host
 subscription-manager unregister
 ```
 
-{: .note}
-> `subscription-manager` regenerates `/etc/yum.repos.d/redhat.repo`. Do not manually edit that file. Manage Red Hat or Satellite-provided repositories with `subscription-manager`.
+{: .warning }
+> **Host registration changes**
+>
+> Registering, unregistering, or changing repository enablement can affect patching, software installation, compliance scanning, and host access to required content. Confirm the assigned Content View, Lifecycle Environment, and activation-key configuration before changing registration state.
 
-### Custom Repository Files
+{: .note }
+> `subscription-manager` regenerates `/etc/yum.repos.d/redhat.repo`. Do not manually edit that file.
+>
+> Manage Red Hat and Satellite-provided repositories through Satellite and `subscription-manager`. Use local `.repo` files only for approved custom repositories.
 
-Use `dnf config-manager` only for approved custom, third-party, or locally managed `.repo` files.
+## Host Repository Inspection
+
+Use these commands to determine which content the host can access without changing repository configuration.
 
 ```bash
-# Add a repository definition from a URL
-dnf config-manager --add-repo https://example.com/custom/custom.repo
+# List enabled repositories
+dnf repolist
 
-# Create or edit a custom repository file
-vi /etc/yum.repos.d/custom.repo
+# List enabled and disabled repositories
+dnf repolist --all
 
-# Enable or disable a custom repository
-dnf config-manager --enable <repo-id>
-dnf config-manager --disable <repo-id>
+# Display detailed information about a repository
+dnf repoinfo <repo-id>
 
-# Modify a repository option persistently
-dnf config-manager --setopt=custom-apps.enabled=0 --save
+# Show configured repository files
+ls -l /etc/yum.repos.d/
 
-# Remove a custom repository definition and clear cached metadata
-rm /etc/yum.repos.d/<name>.repo
-dnf clean all
+# Display repository configuration
+grep -R -E '^\[|^name=|^baseurl=|^enabled=|^gpgcheck=|^gpgkey=' \
+  /etc/yum.repos.d/
+
+# Show DNF configuration
+grep -E '^[[:space:]]*(gpgcheck|repo_gpgcheck|sslverify|installonly_limit|best|clean_requirements_on_remove)' \
+  /etc/dnf/dnf.conf
 ```
 
-{: .note}
-> For Satellite-managed Red Hat repositories, do not manually create or edit `redhat.repo`. Use Satellite content management and `subscription-manager`. Use local `.repo` files only for approved custom or third-party repositories.
+## Approved Custom Repository Files
 
-### Repository File Format
+Use local `.repo` files only for approved custom, third-party, disconnected, or internally hosted repositories.
+
+Do not use a direct external repository URL on managed hosts unless it is explicitly approved and reachable through the organization's architecture.
+
+```bash
+# Create or edit an approved custom repository file
+vi /etc/yum.repos.d/custom.repo
+
+# Remove an approved custom repository definition
+rm -f /etc/yum.repos.d/<name>.repo
+
+# Clear cached package and metadata content after repository changes
+dnf clean all
+
+# Rebuild repository metadata cache
+dnf makecache
+```
+
+Example internal repository file:
 
 ```ini
-[repo-id]
-name=Repository Display Name
-baseurl=https://satellite.example.example/pulp/content/<organization>/Library/custom/path/
+[custom-apps]
+name=Custom Applications
+baseurl=https://repository.example.internal/rhel/<major-version>/x86_64/
 enabled=1
 gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-custom
@@ -95,25 +133,508 @@ sslverify=1
 |---|---|
 | `[repo-id]` | Unique repository identifier used in `dnf` commands. |
 | `name` | Human-readable repository description. |
-| `baseurl` | Repository URL, often a Satellite content URL for internal repositories. |
+| `baseurl` | Internal repository location. |
 | `enabled` | `1` enables the repository; `0` disables it. |
-| `gpgcheck` | `1` verifies RPM signatures; `0` skips RPM signature validation. |
+| `gpgcheck` | `1` verifies RPM signatures. |
 | `gpgkey` | Location of the public GPG key used to verify package signatures. |
-| `sslverify` | `1` validates the repository server certificate; `0` skips TLS certificate validation. |
+| `sslverify` | `1` validates the repository server certificate. |
 
-{: .warning}
-> Do not disable `gpgcheck` or `sslverify` unless specifically authorized by organizational policy and the associated risk has been accepted. Prefer signed packages and validated TLS certificates.
+{: .warning }
+> Do not disable `gpgcheck` or `sslverify` unless specifically authorized by organizational policy and the associated risk has been accepted.
+>
+> Prefer signed packages, internally trusted public keys, validated TLS certificates, and Satellite-managed Content Credentials.
 
-In a Satellite-managed environment, **Content Views** control which repositories and package versions are available to hosts. **Activation Keys** associate subscriptions, lifecycle environments, and content settings during host registration.
+## Package Management with `dnf`
+
+```bash
+# Install a single package
+dnf install <package>
+
+# Install multiple packages
+dnf install <package1> <package2> <package3>
+
+# Install without prompting for confirmation
+dnf install -y <package>
+
+# Remove a package and dependencies no longer required
+dnf remove <package>
+
+# Remove no-longer-required dependency packages
+dnf autoremove
+
+# Check for available updates without installing them
+# Exit status 100 indicates updates are available
+dnf check-update
+
+# Update all installed packages
+dnf update
+
+# Update a specific package
+dnf update <package>
+
+# Synchronize installed packages to enabled-repository versions
+dnf distro-sync
+
+# Clear all cached packages and repository metadata
+dnf clean all
+
+# Clear cached repository metadata only
+dnf clean metadata
+
+# Download and rebuild the repository metadata cache
+dnf makecache
+```
+
+{: .warning }
+> Before using `dnf update`, `dnf distro-sync`, `dnf autoremove`, or `dnf remove`, review the transaction summary and confirm that affected packages, dependencies, kernels, and services align with the approved maintenance plan.
+
+## Search and Query Packages
+
+```bash
+# Search package names and summaries
+dnf search <keyword>
+
+# Search package names, summaries, and descriptions
+dnf search all <keyword>
+
+# Display detailed package metadata
+dnf info <package>
+
+# Find which package provides a file or command
+dnf provides '*/<filename>'
+dnf provides /usr/sbin/semanage
+
+# List all packages or a specific package
+dnf list
+dnf list <package>
+
+# List installed, available, or updatable packages
+dnf list --installed
+dnf list --available
+dnf list --upgrades
+
+# Filter available or installed packages by pattern
+dnf list --available <pattern>
+dnf list --installed <pattern>
+
+# Search locally installed RPMs
+rpm -qa | grep -i <pattern>
+
+# Display installed package information
+rpm -qi <package-name>
+
+# Identify the installed package that owns a file
+rpm -qf /usr/sbin/sshd
+
+# List files installed by a package
+rpm -ql <package-name>
+
+# Query repository metadata without installing
+dnf repoquery -l <package-name>
+dnf repoquery --requires <package-name>
+dnf repoquery --whatrequires <package-name>
+```
+
+## Package Groups
+
+Package groups are collections of related packages for a common function, such as development tools, web servers, or system administration tools.
+
+```bash
+# List package groups
+dnf group list
+
+# List visible and hidden package groups
+dnf group list --hidden
+
+# Display group details
+dnf group info "Group Name"
+
+# Install a package group
+dnf group install "Group Name"
+
+# Remove packages installed through a group
+dnf group remove "Group Name"
+```
+
+> **Note:** Group availability depends on the repositories published to the host's assigned Satellite Content View.
+
+## Application Streams and Module Streams
+
+### RHEL 8 and RHEL 9
+
+RHEL 8 and RHEL 9 can provide some Application Streams through DNF modules.
+
+| Term | Meaning |
+|---|---|
+| Module | An application set, such as `php` or `nodejs`. |
+| Stream | A major version within a module, such as `php:8.2`. |
+| Profile | A package collection for a use case, such as `common`, `minimal`, or `devel`. |
+
+```bash
+# List module streams
+dnf module list
+dnf module list <module-name>
+
+# Enable a module stream
+dnf module enable <module>:<stream>
+
+# Install a module stream and profile
+dnf module install <module>:<stream>/<profile>
+
+# Reset the active module stream
+dnf module reset <module-name>
+
+# Synchronize installed packages to the active stream
+dnf distro-sync
+```
+
+{: .warning }
+> Only one stream can be active for a module at a time. Before enabling, resetting, or switching a module stream, review the packages that will be replaced, removed, downgraded, or upgraded.
+
+### RHEL 10
+
+RHEL 10 Application Streams are provided as RPM content. Modularity is deprecated, and RHEL 10 does not intend to provide Application Streams using modular packaging.
+
+Use normal DNF package queries and installation commands:
+
+```bash
+dnf search <package>
+dnf info <package>
+dnf install <package>
+dnf repoquery --info <package>
+```
+
+## PHP Version Upgrades
+
+PHP version upgrades are application changes, not routine package updates. Before changing PHP versions, confirm application compatibility, extension requirements, configuration compatibility, maintenance-window requirements, rollback options, and the target PHP version available through the assigned Satellite Content View.
+
+> **Scope:** The PHP upgrade method differs by RHEL major version:
+>
+> - **RHEL 8:** PHP versions are typically managed through module streams.
+> - **RHEL 9:** PHP can be delivered as a base RPM version or as module streams, depending on the PHP version available in the assigned Content View.
+> - **RHEL 10:** PHP versions are delivered as RPM packages. Do not use `dnf module` procedures for PHP upgrades.
+
+{: .warning }
+> Before upgrading PHP, create an application-aware backup and document:
+>
+> - Current PHP version and installed packages
+> - Enabled PHP extensions
+> - PHP configuration files and FPM pool configuration
+> - Web-server configuration
+> - Application compatibility and rollback procedure
+> - Required service restart sequence
+
+### Pre-Upgrade Inspection
+
+Run these commands before changing PHP:
+
+```bash
+# Display the active PHP version
+php -v
+
+# List installed PHP packages and extensions
+dnf list --installed 'php*'
+
+# List installed PHP RPMs
+rpm -qa 'php*' | sort
+
+# Display loaded PHP modules
+php -m | sort
+
+# Display PHP configuration-file locations
+php --ini
+
+# Inspect PHP-FPM status, if used
+systemctl status php-fpm
+
+# Inspect the web-server status, if applicable
+systemctl status httpd
+systemctl status nginx
+
+# Identify available PHP-related packages in enabled repositories
+dnf list --available 'php*'
+```
+
+> **Note:** The PHP versions and extensions available to a managed host depend on the repositories published through its assigned Satellite Content View.
+
+### RHEL 8: Upgrade PHP Module Streams
+
+On RHEL 8, PHP Application Streams are generally delivered through module streams.
+
+First, identify the active and available PHP streams:
+
+```bash
+dnf module list php
+dnf module info php
+```
+
+Before switching streams, synchronize the host with its currently enabled repositories:
+
+```bash
+dnf distro-sync
+```
+
+Proceed only after reviewing the transaction and confirming the system is fully synchronized.
+
+Switch to the approved target PHP stream:
+
+```bash
+# Reset the current PHP module stream
+dnf module reset php
+
+# Enable the approved target stream
+dnf module enable php:<target-stream>
+
+# Synchronize installed packages to the target stream
+dnf distro-sync
+```
+
+Verify the result:
+
+```bash
+php -v
+dnf module list php
+rpm -qa 'php*' | sort
+php -m | sort
+```
+
+{: .warning }
+> Switching a module stream replaces the PHP packages from the prior stream with packages from the new stream. Back up application data and configuration, and follow application-specific migration guidance.
+>
+> Reinstall or rebuild any PHP extensions installed outside normal RPM package management, such as extensions installed through `pecl`.
+
+### RHEL 9: Upgrade PHP RPM or Module Stream Content
+
+RHEL 9 can provide PHP as a base RPM version and can provide additional PHP versions through module streams.
+
+Identify the currently installed PHP packages and available module streams:
+
+```bash
+php -v
+dnf list --installed 'php*'
+dnf module list php
+dnf module info php
+```
+
+If the target PHP version is provided through a module stream, switch to the approved stream:
+
+```bash
+dnf module switch-to php:<target-stream>
+```
+
+For example:
+
+```bash
+dnf module switch-to php:8.2
+```
+
+Verify the resulting installation:
+
+```bash
+php -v
+dnf module list php
+rpm -qa 'php*' | sort
+php -m | sort
+```
+
+If the target PHP version is provided as a non-modular RPM package, use normal DNF package-management procedures instead:
+
+```bash
+dnf search php
+dnf info php
+dnf install <php-package>
+```
+
+{: .warning }
+> Before switching PHP module streams, review the DNF transaction for package removals, replacements, dependency changes, and extension changes. Test the application after the upgrade and restart only the required services.
+
+### RHEL 10: Upgrade PHP Versioned RPM Packages
+
+RHEL 10 does not use modular PHP content. PHP versions are provided as RPM packages.
+
+For example, RHEL 10 provides PHP 8.3 through the `php` package and provides PHP 8.4 through versioned `php8.4*` packages when that content is available through the assigned repositories.
+
+Inspect installed PHP packages and discover the available target package names:
+
+```bash
+php -v
+dnf list --installed 'php*'
+dnf list --available 'php*'
+dnf search php8.4
+```
+
+Record installed extensions before removing the existing PHP version:
+
+```bash
+dnf list --installed 'php*'
+php -m | sort
+```
+
+Remove the existing PHP packages:
+
+```bash
+dnf remove 'php*'
+```
+
+Install the approved target version and required extensions.
+
+Example PHP 8.4 installation:
+
+```bash
+dnf install \
+  php8.4-common \
+  php8.4-cli \
+  <required-extension-package> \
+  <required-extension-package>
+```
+
+If the workload uses PHP-FPM, identify and install the appropriate FPM package published through Satellite:
+
+```bash
+dnf search php8.4
+dnf repoquery --whatprovides '*/php-fpm'
+```
+
+Verify the installation:
+
+```bash
+php -v
+php -m | sort
+php --ini
+rpm -qa 'php*' | sort
+```
+
+Restart and verify dependent services as applicable:
+
+```bash
+systemctl restart php-fpm
+systemctl restart httpd
+
+systemctl status php-fpm
+systemctl status httpd
+```
+
+For nginx-based workloads:
+
+```bash
+systemctl restart php-fpm
+systemctl restart nginx
+
+systemctl status php-fpm
+systemctl status nginx
+```
+
+{: .warning }
+> On RHEL 10, avoid using `dnf --allowerasing` as a shortcut for PHP version changes. It can remove installed PHP extensions unexpectedly.
+>
+> Instead, inventory the installed extensions, remove the previous PHP package set deliberately, and install the approved target PHP packages and required extensions explicitly.
+
+### Post-Upgrade Validation
+
+After any PHP upgrade:
+
+```bash
+# Confirm the active PHP version
+php -v
+
+# Confirm loaded PHP modules
+php -m | sort
+
+# Confirm active configuration files
+php --ini
+
+# Confirm installed PHP RPMs
+rpm -qa 'php*' | sort
+
+# Review PHP-FPM logs, if used
+journalctl -u php-fpm -b --no-pager -n 100
+
+# Review web-server logs, as applicable
+journalctl -u httpd -b --no-pager -n 100
+journalctl -u nginx -b --no-pager -n 100
+```
+
+Validate the application using its approved functional test, health check, or smoke test before closing the maintenance activity.
+
+### PHP Upgrade Summary
+
+| RHEL Version | PHP Version-Selection Method | Upgrade Approach |
+|---|---|---|
+| RHEL 8 | Module streams | Reset the existing stream, enable the approved target stream, then run `dnf distro-sync`. |
+| RHEL 9 | RPM package or module stream, depending on available content | Use `dnf module switch-to php:<target-stream>` for modular content; use standard DNF procedures for non-modular RPM content. |
+| RHEL 10 | Versioned RPM packages | Inventory extensions, remove the previous PHP package set, then install the approved versioned PHP packages and extensions. |
+
+## RPM Commands
+
+Use `dnf` for dependency-aware installation and updates. Use `rpm` primarily for installed-package queries, local RPM inspection, verification, and signature validation.
+
+```bash
+# Query an uninstalled RPM file
+rpm -qp package.rpm
+
+# Display metadata for an uninstalled RPM file
+rpm -qpi package.rpm
+
+# List files in an uninstalled RPM file
+rpm -qpl package.rpm
+
+# Display installed package information
+rpm -qi package-name
+
+# List files installed by a package
+rpm -ql package-name
+
+# Identify which package owns an installed file
+rpm -qf /path/to/file
+
+# Verify an installed package
+rpm -V package-name
+
+# Verify all installed packages
+rpm -Va
+
+# Verify an RPM file signature and digest
+rpm --checksig package.rpm
+
+# Import a public GPG key into the RPM database
+rpm --import RPM-GPG-KEY-custom
+
+# List imported RPM public keys
+rpm -qa 'gpg-pubkey*'
+```
+
+{: .note }
+> `rpm -V` compares installed package files against the RPM database. Changes to configuration files can be expected, but unexpected verification output should be investigated before remediation.
+
+## Transaction History
+
+```bash
+# List DNF transaction history
+dnf history
+
+# Display information about a transaction
+dnf history info <transaction-id>
+
+# Attempt to undo a transaction
+dnf history undo <transaction-id>
+
+# Repeat a transaction
+dnf history redo <transaction-id>
+```
+
+{: .warning }
+> Review transaction details and dependency changes before using `dnf history undo` or `dnf history redo`. Some transactions cannot be fully reversed if later package changes depend on them.
 
 ## GPG Keys and Custom RPM Package Signing
 
 RPM signing provides package-integrity and package-origin verification. A signing workflow uses a private key to sign RPMs and distributes the corresponding public key to Satellite and client systems.
 
-{: .warning}
-> **FIPS and STIG Key-Type Requirement**
+{: .warning }
+> **Signing-key requirements**
 >
-> For systems operating under applicable FIPS and DISA STIG requirements, use an organizationally approved RSA signing key, such as RSA 4096-bit. Do not use Ed25519 (EdDSA) signing keys unless specifically authorized by the applicable security policy. Validate key-algorithm, key-length, protection, storage, and rotation requirements with the responsible security authority.
+> Use an organizationally approved signing algorithm, key size, passphrase-protection process, storage location, backup method, recovery procedure, and rotation schedule.
+>
+> Validate any FIPS, STIG, or local security requirements with the appropriate security authority before generating or replacing a production signing key.
 
 ### Signing-Key Roles
 
@@ -124,15 +645,17 @@ RPM signing provides package-integrity and package-origin verification. A signin
 | Signed RPM | RPM containing the signing-key signature. | Sign before publishing to a repository. |
 | Fingerprint | Unique identifier for the public/private key pair. | Verify through an independent authorized channel before production use. |
 
-### Prerequisites
+### Prerequisites on the Signing Host
 
-Install GnuPG and the RPM signing utility on the approved signing system:
+Perform signing operations only on an approved signing host. Do not create or store private signing keys on ordinary managed RHEL servers.
+
+Install the required packages from an approved repository:
 
 ```bash
 dnf install -y gnupg2 rpm-sign
 ```
 
-If interactive GPG key creation or signing reports a pinentry error, install an appropriate pinentry package for the environment:
+If interactive GPG key creation or signing reports a pinentry error, install an organization-approved pinentry package:
 
 ```bash
 dnf install -y pinentry
@@ -140,25 +663,25 @@ dnf install -y pinentry
 
 ### Generate a GPG Signing Key
 
-Generate a key pair interactively:
+Generate a signing key pair interactively:
 
 ```bash
 gpg --full-generate-key
 ```
 
-Recommended interactive selections should follow organizational policy. A common RSA signing-key configuration is:
+Use values approved by organizational key-management policy.
 
 | Prompt | Example Value |
 |---|---|
-| Key type | `RSA and RSA` |
-| Key size | `4096` |
+| Key type | Organization-approved signing key type |
+| Key size | Organization-approved key size |
 | Expiration | Organization-approved expiration or rotation interval |
 | Real name | `<organization> RPM Repository Signing Key` |
 | Email | `<shared-signing-contact@example.invalid>` |
 | Comment | `<repository-or-environment>` |
-| Passphrase | Use an organization-approved protected-key process |
+| Passphrase | Organization-approved protected-key process |
 
-{: .note}
+{: .note }
 > Use a role-based or infrastructure-based identity rather than an individual's name. Ensure the signing identity, recovery process, and key custodianship remain valid when personnel change.
 
 List available secret keys and record the selected key fingerprint:
@@ -181,19 +704,17 @@ gpg --export --armor "<key-id-or-identity>" \
   > RPM-GPG-KEY-custom
 
 # Review the exported public key
-cat RPM-GPG-KEY-custom
+gpg --show-keys RPM-GPG-KEY-custom
 ```
 
 Import the public key into the local RPM database when the signing host must verify packages signed by that key:
 
 ```bash
 rpm --import RPM-GPG-KEY-custom
-
-# List imported RPM public keys
 rpm -qa 'gpg-pubkey*'
 ```
 
-### Configure RPM to Use the Signing Key
+### Configure RPM Signing
 
 Configure the signing identity in the signing user's `~/.rpmmacros` file:
 
@@ -201,13 +722,10 @@ Configure the signing identity in the signing user's `~/.rpmmacros` file:
 %_gpg_name <key-id-or-identity>
 ```
 
-For example:
+Example:
 
 ```bash
-# Add the signing-key identity to the current user's RPM macro file
 echo '%_gpg_name <key-id-or-identity>' >> ~/.rpmmacros
-
-# Confirm the configured macro
 grep '^%_gpg_name' ~/.rpmmacros
 ```
 
@@ -219,10 +737,10 @@ Sign RPMs before uploading or publishing them:
 
 ```bash
 # Sign one RPM
-rpm --addsign /path/to/package-1.0-1.x86_64.rpm
+rpmsign --addsign /path/to/package-1.0-1.x86_64.rpm
 
 # Sign multiple RPMs in the current directory
-rpm --addsign ./*.rpm
+rpmsign --addsign ./*.rpm
 
 # Verify an RPM signature
 rpm --checksig /path/to/package-1.0-1.x86_64.rpm
@@ -230,35 +748,14 @@ rpm --checksig /path/to/package-1.0-1.x86_64.rpm
 
 If the private key is passphrase-protected, enter the passphrase when prompted.
 
-{: .warning}
-> Re-signing changes an RPM's checksum. Sign packages before publishing them to Satellite or another repository. If an already-published RPM must be re-signed, treat it as updated content and follow the applicable repository-content change process.
+{: .warning }
+> Re-signing changes an RPM's checksum. Sign packages before publishing them to Satellite or another repository.
+>
+> If an already-published RPM must be re-signed, treat it as updated content and follow the applicable repository-content change process.
 
-### Distribute the Public Key
+### Distribute and Trust the Public Key
 
-The public key must be available to systems that validate packages signed by the corresponding private key.
-
-For standalone hosts or repositories:
-
-```bash
-# Install the public key in the standard RPM GPG-key directory
-install -m 0644 RPM-GPG-KEY-custom \
-  /etc/pki/rpm-gpg/RPM-GPG-KEY-custom
-
-# Import the key into the local RPM database
-rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-custom
-
-# Verify imported RPM public keys
-rpm -qa 'gpg-pubkey*'
-
-# Verify an RPM signature
-rpm --checksig package.rpm
-```
-
-For Satellite-managed repositories, upload the public key as a Content Credential and associate it with the applicable custom repository. See the **Satellite Management** reference for the Satellite Web UI and Hammer CLI procedures.
-
-### Trust the Public Key on Hosts and Standalone Repositories
-
-For hosts consuming content outside the normal Satellite registration workflow:
+For hosts consuming a standalone or internally managed RPM repository:
 
 ```bash
 # Install the public key in the standard RPM GPG-key directory
@@ -275,16 +772,35 @@ rpm -qa 'gpg-pubkey*'
 rpm --checksig package.rpm
 ```
 
-For a standalone RPM repository, create or refresh repository metadata after placing signed RPMs in the repository directory:
+For Satellite-managed custom repositories:
+
+1. Create a Satellite **Content Credential** of type **GPG Key**.
+2. Upload or paste the public signing key.
+3. Associate the Content Credential with the applicable custom product or repository.
+4. Include the repository in the required Content View.
+5. Publish and promote the Content View according to the approved lifecycle process.
+6. Confirm the consuming host can access the updated Content View and validates the package signature.
+
+> **Note:** Satellite uses Content Credentials to associate GPG keys and SSL CA certificates with custom content. Keep detailed Satellite Web UI and Hammer CLI procedures in the Satellite Management reference.
+
+### Create or Refresh Standalone Repository Metadata
+
+For a standalone internal RPM repository, create or refresh repository metadata after placing signed RPMs in the repository directory:
 
 ```bash
 createrepo_c /path/to/repo
 ```
 
+Inspect repository metadata:
+
+```bash
+dnf repoquery --repo=<repo-id>
+```
+
 ### Back Up a Private GPG Key
 
-{: .warning}
-> A private GPG key can sign packages as its associated identity. Export it only for an authorized backup, recovery, or controlled migration. Store and transfer it only through an approved protected method.
+{: .warning }
+> A private GPG key can sign packages as its associated identity. Export it only for authorized backup, recovery, or controlled migration. Store and transfer it only through an approved protected method.
 
 ```bash
 # Identify the key before export
@@ -310,7 +826,7 @@ chmod 0600 ownertrust.txt
 chmod 0644 RPM-GPG-KEY-custom.asc
 ```
 
-Store the private-key export and any associated recovery material in an approved protected repository or vault. Retain the public key and the verified fingerprint with the key-recovery documentation.
+Store the private-key export and associated recovery material in an approved protected repository or vault. Retain the public key and verified fingerprint with the key-recovery documentation.
 
 ### Import an Existing Private Key
 
@@ -331,7 +847,7 @@ gpg --list-secret-keys --keyid-format LONG
 gpg --fingerprint "<key-id-or-identity>"
 
 # Test package signing and verification
-rpm --addsign /path/to/package-1.0-1.x86_64.rpm
+rpmsign --addsign /path/to/package-1.0-1.x86_64.rpm
 rpm --checksig /path/to/package-1.0-1.x86_64.rpm
 ```
 
@@ -362,7 +878,7 @@ gpg --list-keys
 gpg --list-secret-keys
 ```
 
-Remove or disassociate the corresponding Content Credential in Satellite only after affected repositories and clients have transitioned to the replacement key or no longer require the retired key.
+Remove or disassociate the corresponding Satellite Content Credential only after affected repositories and clients have transitioned to the replacement key or no longer require the retired key.
 
 ### GPG Key Management Quick Reference
 
@@ -376,172 +892,35 @@ Remove or disassociate the corresponding Content Credential in Satellite only af
 | Import a GPG key | `gpg --import <key-file>` |
 | Import a public key into RPM | `rpm --import RPM-GPG-KEY-custom` |
 | List imported RPM public keys | `rpm -qa 'gpg-pubkey*'` |
-| Sign an RPM | `rpm --addsign package.rpm` |
+| Sign an RPM | `rpmsign --addsign package.rpm` |
 | Verify an RPM signature | `rpm --checksig package.rpm` |
-| Remove default GPG configuration from RPM macros | Remove the `%_gpg_name` line from `~/.rpmmacros` |
+| Remove default signing identity configuration | Remove the `%_gpg_name` line from `~/.rpmmacros` |
 
-## Package Management with `dnf`
+## Important Tips
 
-```bash
-# Install a single package
-dnf install <package>
+- Use `dnf` for package installation, removal, updates, and repository-aware dependency resolution.
+- Use `rpm` for installed-package queries, ownership checks, package verification, and signature validation.
+- Use `subscription-manager` to inspect Satellite registration and Satellite-provided repository entitlement data.
+- Do not manually edit `/etc/yum.repos.d/redhat.repo`.
+- Do not add external repositories directly to managed hosts unless explicitly approved.
+- Use Content Views and Lifecycle Environments to control which package versions are available to managed hosts.
+- Use `dnf module` procedures only for RHEL 8 and RHEL 9 content that actually uses modules.
+- Use normal RPM/DNF installation procedures for RHEL 10 Application Streams.
+- Sign custom RPMs before publishing them to Satellite or an internal repository.
+- Keep private GPG signing keys on approved signing infrastructure, not ordinary managed hosts.
+- Validate package transactions before accepting DNF changes.
 
-# Install multiple packages
-dnf install package1 package2 package3
+## References
 
-# Install without prompting for confirmation
-dnf install -y <package>
-
-# Remove a package and dependencies no longer required
-dnf remove <package>
-
-# Remove orphaned dependency packages
-dnf autoremove
-
-# Check for available updates without installing them
-# Exit status 100 indicates updates are available
-dnf check-update
-
-# Update all installed packages
-dnf update
-
-# Update a specific package
-dnf update <package>
-
-# Clear all cached packages and repository metadata
-dnf clean all
-
-# Clear cached repository metadata only
-dnf clean metadata
-
-# Download and rebuild the repository metadata cache
-dnf makecache
-```
-
-### Search and Query Packages
-
-```bash
-# Search package names and summaries
-dnf search <keyword>
-
-# Search package names, summaries, and descriptions
-dnf search all <keyword>
-
-# Display detailed package metadata
-dnf info <package>
-
-# Find which package provides a file or command
-dnf provides '*/<filename>'
-dnf provides /usr/sbin/semanage
-
-# List all packages or a specific package
-dnf list
-dnf list <package>
-
-# List installed, available, or updatable packages
-dnf list installed
-dnf list available
-dnf list updates
-
-# Filter available or installed packages by pattern
-dnf list available <pattern>
-dnf list installed <pattern>
-
-# Search locally installed RPMs
-rpm -qa | grep <pattern>
-
-# List files installed by a package
-rpm -ql <package>
-
-# Query repository metadata without installing
-dnf repoquery -l <package-name>
-dnf repoquery --requires <package-name>
-dnf repoquery --repo=<repo-name>
-```
-
-## Package Groups
-
-Package groups are collections of related packages for a common function, such as development tools, web servers, or system administration tools.
-
-```bash
-# List package groups
-dnf group list
-
-# List visible and hidden package groups
-dnf group list hidden
-
-# Display group details
-dnf group info "Group Name"
-
-# Install a package group
-dnf group install "Group Name"
-```
-
-## Module Streams
-
-Application Streams allow selection among major software versions, such as PHP or Node.js.
-
-| Term | Meaning |
-|---|---|
-| Module | An application set, such as `php` or `nodejs`. |
-| Stream | A major version within a module, such as `php:8.2`. |
-| Profile | A package collection for a use case, such as `common`, `minimal`, or `devel`. |
-
-{: .note}
-> Only one stream can be active for a module at a time.
-
-```bash
-# General module commands
-dnf module list
-dnf module list <module-name>
-dnf module enable <module>:<stream>
-dnf module install <module>:<stream>/<profile>
-dnf module reset <module-name>
-
-# Switch an existing PHP installation to stream 8.2
-dnf module list php
-dnf module reset php
-dnf module enable php:8.2
-dnf distro-sync
-
-# Install a stream directly if it is not already installed
-dnf install @php:8.2
-```
-
-## RPM Commands
-
-Use `dnf` for dependency-aware installation and updates. Use `rpm` primarily for local RPM inspection, package verification, and signature validation.
-
-```bash
-# Query an uninstalled RPM file
-rpm -qp package.rpm
-
-# List files installed by a package
-rpm -ql package-name
-
-# Verify an installed package or all installed packages
-rpm -V package-name
-rpm -Va
-
-# Verify an RPM file signature
-rpm --checksig package.rpm
-```
-
-## Transaction History
-
-```bash
-# List dnf transaction history
-dnf history
-
-# Display information about a transaction
-dnf history info <id>
-
-# Attempt to undo a transaction
-dnf history undo <id>
-
-# Repeat a transaction
-dnf history redo <id>
-```
-
-{: .warning}
-> Review the transaction details and dependency changes before using `dnf history undo`. Some transactions cannot be fully reversed if later package changes depend on them.
+- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
+- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
+- [Red Hat Enterprise Linux 10: Managing software with the DNF tool](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_software_with_the_dnf_tool/)
+- [Red Hat Enterprise Linux 10: Packaging and distributing software](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/packaging_and_distributing_software/)
+- [Red Hat Satellite 6.16: Managing content](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/)
+- [Red Hat Satellite 6.16: Managing activation keys](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/managing_activation_keys_content-management)
+- `man dnf`
+- `man rpm`
+- `man rpmsign`
+- `man subscription-manager`
+- `man createrepo_c`
+- `man gpg`
