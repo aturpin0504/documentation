@@ -21,11 +21,23 @@ Daily package management with `dnf` and `rpm`, Satellite-managed host content, r
 >
 > On RHEL 8 and RHEL 9, `yum` might be available as a compatibility command. Use `dnf` in procedures, scripts, and documentation for consistent RHEL 8–10 administration.
 
+> **Content source:** Most managed RHEL hosts consume repositories synchronized daily by Satellite through the **Library** environment and Satellite's Default Organization View. These hosts do not use separately created or promoted custom Content Views.
+>
+> New content becomes available to hosts after the applicable repository synchronization completes, provided the repository is enabled for the host and the host refreshes repository metadata.
+>
+> **Exception:** Some systems can use custom Content Views, Lifecycle Environments, or separately managed custom repositories. Follow the host's assigned content model when those exceptions apply.
+>
+> Do not assume direct internet access from managed hosts.
+
 ## Satellite-Managed Host Content
 
 This section covers **host-side** package-management tasks. For Satellite server registration prerequisites, manifests, repository synchronization, Content Views, Lifecycle Environments, activation-key creation, Content Credentials, maintenance, backup, and upgrades, see the **Satellite Management** reference.
 
-On Satellite-managed hosts, `subscription-manager` manages registration and repository entitlement data. Satellite controls content availability through Content Views, Lifecycle Environments, Activation Keys, repository enablement, and content overrides.
+On Satellite-managed hosts, `subscription-manager` manages registration and repository entitlement data.
+
+Most managed hosts in this environment consume the repositories synchronized daily to Satellite through the **Library** environment and Default Organization View. This provides newly synchronized content to hosts without requiring administrators to create, publish, and promote separate custom Content Views for routine package availability.
+
+Content availability can still depend on repository enablement, activation-key settings, host configuration, and content overrides.
 
 ```bash
 # Register a host to Satellite using an organization and activation key
@@ -61,10 +73,59 @@ dnf repoinfo <repo-id>
 subscription-manager unregister
 ```
 
+### Daily-Synchronized Repository Model
+
+For hosts using the Default Organization View in the Library environment:
+
+1. Satellite synchronizes enabled repositories on the approved schedule.
+2. Newly synchronized package versions and errata become available through the enabled repositories.
+3. Hosts retrieve current metadata according to DNF metadata-expiration settings or when an administrator refreshes metadata.
+4. Package installation and update transactions use the versions currently available through the enabled Satellite repositories.
+
+```bash
+# Refresh Satellite entitlement and repository information
+subscription-manager refresh
+
+# Clear cached DNF repository metadata
+dnf clean metadata
+
+# Rebuild the local repository metadata cache
+dnf makecache
+
+# List enabled repositories and available updates
+dnf repolist
+dnf check-update
+dnf list --upgrades
+```
+
+{: .warning }
+> **Rolling-content model**
+>
+> Because repositories synchronize daily and most hosts consume Library content directly, available package versions can change after a repository synchronization.
+>
+> Before a maintenance action, record the current installed version, available target version, enabled repository, and DNF transaction summary. Test application-impacting updates before broad deployment when practical.
+
+```bash
+# Record installed package version
+rpm -q <package-name>
+
+# Record available package versions and source repository
+dnf list --available <package-name>
+dnf repoquery --info <package-name>
+
+# Review the proposed update transaction before confirming
+dnf update <package-name>
+```
+
+{: .note }
+> **Custom repositories:** Custom products and repositories are disabled by default in Satellite. Ensure the applicable custom repository is enabled through the approved activation key, host configuration, or content override before expecting a host to consume that content.
+
 {: .warning }
 > **Host registration changes**
 >
-> Registering, unregistering, or changing repository enablement can affect patching, software installation, compliance scanning, and host access to required content. Confirm the assigned Content View, Lifecycle Environment, and activation-key configuration before changing registration state.
+> Registering, unregistering, or changing repository enablement can affect patching, software installation, compliance scanning, and host access to required content.
+>
+> Confirm the host's organization, activation key, Library or Lifecycle Environment assignment, enabled repositories, and applicable content overrides before changing registration state.
 
 {: .note }
 > `subscription-manager` regenerates `/etc/yum.repos.d/redhat.repo`. Do not manually edit that file.
@@ -256,7 +317,7 @@ dnf group install "Group Name"
 dnf group remove "Group Name"
 ```
 
-> **Note:** Group availability depends on the repositories published to the host's assigned Satellite Content View.
+> **Note:** Group availability depends on the repositories enabled for the host and synchronized to Satellite. Hosts using the Default Organization View consume the package groups available in the Library environment.
 
 ## Application Streams and Module Streams
 
@@ -306,7 +367,7 @@ dnf repoquery --info <package>
 
 ## PHP Version Upgrades
 
-PHP version upgrades are application changes, not routine package updates. Before changing PHP versions, confirm application compatibility, extension requirements, configuration compatibility, maintenance-window requirements, rollback options, and the target PHP version available through the assigned Satellite Content View.
+PHP version upgrades are application changes, not routine package updates. Before changing PHP versions, confirm application compatibility, extension requirements, configuration compatibility, maintenance-window requirements, rollback options, and the target PHP version available through the host's enabled Satellite repositories.
 
 > **Scope:** The PHP upgrade method differs by RHEL major version:
 >
@@ -355,7 +416,7 @@ systemctl status nginx
 dnf list --available 'php*'
 ```
 
-> **Note:** The PHP versions and extensions available to a managed host depend on the repositories published through its assigned Satellite Content View.
+> **Note:** The PHP versions and extensions available to a managed host depend on the repositories enabled for that host and currently synchronized to Satellite.
 
 ### RHEL 8: Upgrade PHP Module Streams
 
@@ -903,7 +964,9 @@ Remove or disassociate the corresponding Satellite Content Credential only after
 - Use `subscription-manager` to inspect Satellite registration and Satellite-provided repository entitlement data.
 - Do not manually edit `/etc/yum.repos.d/redhat.repo`.
 - Do not add external repositories directly to managed hosts unless explicitly approved.
-- Use Content Views and Lifecycle Environments to control which package versions are available to managed hosts.
+- Most managed hosts consume newly synchronized repository content through the Library environment and Default Organization View.
+- Content Views and Lifecycle Environments are used only for systems that require curated, version-pinned, filtered, staged, or separately promoted content.
+- Before updating a host, confirm the installed version, available update version, enabled repository, and proposed DNF transaction.
 - Use `dnf module` procedures only for RHEL 8 and RHEL 9 content that actually uses modules.
 - Use normal RPM/DNF installation procedures for RHEL 10 Application Streams.
 - Sign custom RPMs before publishing them to Satellite or an internal repository.
