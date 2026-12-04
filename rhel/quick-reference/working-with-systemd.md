@@ -8,11 +8,25 @@ nav_order: 9
 
 # systemd Units and Targets
 
-## What Is a Unit?
+Manage services, unit files, overrides, logs, and boot targets.
 
-A **unit** is any resource managed by `systemd`, such as services, sockets, timers, mounts, devices, and targets. Each unit is defined by a **unit file**, which describes the resource and how `systemd` should manage it.
+> **Scope:** RHEL 8–10 systems.
+>
+> **Administrative workflow:** Run state-changing commands from the root shell after `sudo -i`.
 
-## Managing Service State
+## Units
+
+A **unit** is a resource managed by `systemd`. Unit files define how systemd manages that resource.
+
+| Unit Type | Purpose | Example |
+|---|---|---|
+| Service | Manages a process or daemon | `sshd.service` |
+| Socket | Activates a service when traffic arrives | `sshd.socket` |
+| Timer | Schedules a unit | `dnf-makecache.timer` |
+| Mount | Mounts a file system | `mnt-data.mount` |
+| Target | Groups related units into a system state | `multi-user.target` |
+
+## Manage Service State
 
 ```bash
 # Start, stop, restart, or reload a unit
@@ -21,126 +35,200 @@ systemctl stop <unit>
 systemctl restart <unit>
 systemctl reload <unit>
 
-# Show unit status (or full status output)
-systemctl status <unit>
-systemctl status -l <unit>
-
-# Enable, enable immediately, or disable a unit at boot
+# Enable or disable a unit at boot
 systemctl enable <unit>
 systemctl enable --now <unit>
 systemctl disable <unit>
 
-# Completely disable a unit (stronger than disable) or unmask it
+# Prevent a unit from starting, or remove the block
 systemctl mask <unit>
 systemctl unmask <unit>
 
-# Check whether a unit is enabled or active
-systemctl is-enabled <unit>
+# Check current runtime and boot-time state
 systemctl is-active <unit>
+systemctl is-enabled <unit>
 ```
 
-### Common Unit Status Types
+> **Note:** `active` and `inactive` describe current runtime state. `enabled` and `disabled` describe boot-time configuration.
+>
+> `systemctl reload <unit>` reloads the service's own configuration, such as `httpd.conf`. It does **not** reload a changed systemd unit file.
 
-| Status | Meaning |
+| State | Meaning |
 |---|---|
-| `active (running)` | Service is running with one or more active processes. |
+| `active (running)` | Service is running. |
 | `active (exited)` | One-time task completed successfully. |
-| `inactive (dead)` | Service is not running. |
-| `failed` | Service failed to start or terminated unexpectedly. |
-| `enabled` | Unit is configured to start automatically at boot. |
-| `disabled` | Unit is not configured to start automatically at boot. |
+| `inactive (dead)` | Unit is not running. |
+| `failed` | Unit failed to start or terminated unexpectedly. |
+| `enabled` | Unit is configured to start automatically. |
+| `disabled` | Unit is not configured to start automatically. |
+| `masked` | Unit cannot be started until unmasked. |
 
-{: .note }
-> `enabled` and `disabled` describe boot-time configuration. `active` and `inactive` describe the unit's current runtime state.
-
-## Listing and Inspecting Units
+## Inspect Units and Logs
 
 ```bash
-# List all active units
+# Show unit status
+systemctl status <unit>
+systemctl status -l <unit>
+
+# List active units or all service units
 systemctl list-units
-
-# List active service units
-systemctl --type=service
-
-# List all service units, including inactive units
 systemctl list-units --type=service --all
 
-# List failed service units
-systemctl --failed --type=service
+# List available service unit files and their enablement state
+systemctl list-unit-files --type=service
 
-# List available unit types
-systemctl -t help
+# List failed units
+systemctl --failed
 
-# Display unit file contents, resolved properties, or dependencies
+# Display unit files and drop-in overrides
 systemctl cat <unit>
+
+# Display effective properties
 systemctl show <unit>
 systemctl show -p MainPID --value <unit>
+
+# Display dependencies
 systemctl list-dependencies <unit>
+
+# Review current-boot service logs
+journalctl -u <unit> -b
+
+# Follow service logs
+journalctl -u <unit> -f
 ```
 
-### `systemctl cat` vs. `systemctl show`
+| Command | Use |
+|---|---|
+| `systemctl cat <unit>` | View the unit file and drop-in overrides stored on disk. |
+| `systemctl show <unit>` | View effective properties, runtime state, and resolved values. |
+| `journalctl -u <unit> -b` | Review logs for the unit since the current boot. |
 
-| Command | Output | Best Used When |
-|---|---|---|
-| `systemctl cat <unit>` | Raw unit file plus any drop-in override files (with `# /path/to/file` headers) | Reading configured directives or checking which overrides exist on disk |
-| `systemctl show <unit>` | All effective `Key=Value` properties (merged config, defaults, and runtime state) | Checking resolved values or querying a single property with `-p` |
+## Create and Modify Unit Overrides
 
-## Modifying Unit Files
-
-Use `systemctl edit` to create a drop-in override instead of modifying package-provided unit files directly.
+Use `systemctl edit` to create a drop-in override. Do not edit package-provided unit files under `/usr/lib/systemd/system/`.
 
 | Location | Purpose |
 |---|---|
-| `/etc/systemd/system/` | Locally created unit files and custom overrides. |
-| `/usr/lib/systemd/system/` | Package-provided default unit files; do not edit directly. |
+| `/etc/systemd/system/` | Administrator-created unit files and local overrides. |
+| `/run/systemd/system/` | Runtime unit files; removed at reboot. |
+| `/usr/lib/systemd/system/` | Unit files installed by RPM packages. |
 
 ```bash
-# Create or edit a unit override
+# Create or edit a drop-in override
 systemctl edit <unit>
 
-# Reload systemd configuration after creating or editing unit files or overrides
+# View the resulting unit and overrides
+systemctl cat <unit>
+
+# Reload unit files after manually editing or creating unit files
+systemctl daemon-reload
+
+# Apply changed unit configuration
+systemctl restart <unit>
+```
+
+> **Note:** `systemctl edit` runs a daemon reload after the editor exits successfully. Run `systemctl daemon-reload` after manually creating or editing a unit file or drop-in under `/etc/systemd/system/`.
+
+Example override:
+
+```ini
+# systemctl edit sshd.service
+
+[Service]
+Restart=on-failure
+RestartSec=5
+```
+
+Remove local drop-in overrides and restore the package default:
+
+```bash
+systemctl revert <unit>
 systemctl daemon-reload
 ```
 
-{: .important }
-> Run `systemctl daemon-reload` after creating or editing unit files or drop-in overrides.
-
-### Set the Default Editor
-
-Add the following line to `/root/.bash_profile` and reload it:
-
-```bash
-export SYSTEMD_EDITOR="/bin/vi"
-source /root/.bash_profile
-```
+{: .warning }
+> Restarting a service can interrupt dependent workloads. Validate the override with `systemctl cat <unit>`, then restart or reload the service only during an approved maintenance activity.
 
 ## Working with Targets
 
-A **target** is a `systemd` grouping mechanism that brings the system to a defined operational state by starting a set of related units (similar to SysV init runlevels).
+A **target** is a group of related units that represents a system operating state.
 
 | Target | Description |
 |---|---|
-| `poweroff.target` | Shut down the system. |
-| `rescue.target` | Single-user recovery mode; root authentication is required. |
-| `emergency.target` | Minimal emergency shell; root authentication is required. |
-| `multi-user.target` | Multi-user mode without a GUI; typical server default. |
-| `graphical.target` | Multi-user mode with a graphical user interface. |
-| `reboot.target` | Reboot the system. |
+| `multi-user.target` | Multi-user, non-graphical mode; common server default. |
+| `graphical.target` | Multi-user mode with a graphical interface. |
+| `rescue.target` | Recovery mode with limited services. |
+| `emergency.target` | Minimal emergency shell. |
+| `reboot.target` | Reboots the system. |
+| `poweroff.target` | Powers off the system. |
 
 ```bash
-# Show the default target
+# Show the default boot target
 systemctl get-default
 
-# Set default target for future boots
+# Set the target for future boots
 systemctl set-default multi-user.target
 systemctl set-default graphical.target
 
-# Switch to a target immediately (may stop services not required by the target)
+# Switch immediately to a target
 systemctl isolate <target>
 
-# List active targets
-systemctl --type=target
+# Apply the configured default target immediately
+systemctl isolate default.target
 
-# Show units started by a target
+# List active targets
+systemctl list-units --type=target
+
+# Show units associated with a target
 systemctl list-dependencies multi-user.target
 ```
+
+{: .warning }
+> `systemctl isolate <target>` starts the target and can stop units not required by it. Use it only from console access or an approved recovery/maintenance procedure.
+>
+> `systemctl set-default <target>` changes the next boot target but does not change the current session until reboot or `systemctl isolate default.target`.
+
+## Troubleshooting Sequence
+
+```bash
+# Check service state and recent logs
+systemctl status <unit>
+journalctl -u <unit> -b --no-pager -n 100
+
+# Check for failed units
+systemctl --failed
+
+# Validate the unit configuration currently on disk
+systemctl cat <unit>
+
+# Review effective unit properties
+systemctl show <unit>
+
+# Reload manually changed unit files and retry
+systemctl daemon-reload
+systemctl restart <unit>
+
+# Clear a failed state after resolving the cause
+systemctl reset-failed <unit>
+```
+
+## Important Tips
+
+- Use `systemctl` rather than `kill` or `pkill` for systemd-managed services.
+- Use `systemctl edit` for persistent local overrides.
+- Do not edit RPM-provided unit files under `/usr/lib/systemd/system/`.
+- Use `systemctl daemon-reload` after manually changing unit files.
+- Use `systemctl reload` only when the service supports configuration reload.
+- Use `systemctl cat` to confirm the unit file and active drop-ins.
+- Use `journalctl -u <unit> -b` to troubleshoot service failures.
+- Use `systemctl isolate` carefully because it can stop unrelated services.
+
+## References
+
+- [Red Hat Enterprise Linux 10: Using systemd unit files](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_systemd_unit_files_to_customize_and_optimize_your_system/)
+- `man systemctl`
+- `man systemd.unit`
+- `man systemd.service`
+- `man systemd.target`
+- `man systemd.timer`
+- `man journalctl`
