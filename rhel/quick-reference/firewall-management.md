@@ -8,322 +8,283 @@ nav_order: 16
 
 # firewalld Management
 
-## firewalld vs. systemd Services
+Manage host firewall zones, services, ports, sources, and custom service definitions.
 
-A **systemd service** is a running daemon or process (such as `httpd`, `sshd`, or `mariadb`). A **firewalld service** is an XML-based firewall rule template that defines the ports, protocols, and optional modules to allow for an application within a zone.
+> **Scope:** RHEL 8–10 systems.
+>
+> **Administrative workflow:** Run firewall changes from the root shell after `sudo -i`.
 
-Packaged firewalld service definitions are typically stored in `/usr/lib/firewalld/services/`. Locally created or overridden service definitions are stored in `/etc/firewalld/services/`.
+## firewalld and systemd Services
 
-### Example Workflow: Apache HTTP Server
+A **systemd service** is a running process, such as `httpd` or `sshd`.
+
+A **firewalld service** is a named firewall rule template that defines ports, protocols, and optional modules for an application.
+
+| Location | Purpose |
+|---|---|
+| `/usr/lib/firewalld/services/` | RPM-provided service definitions; do not edit directly. |
+| `/etc/firewalld/services/` | Locally created or overridden service definitions. |
+
+Example:
 
 ```bash
-# Install and start the Apache HTTP daemon
-dnf install httpd
-systemctl start httpd
+# Install and start Apache
+dnf install -y httpd
+systemctl enable --now httpd
 
-# Open the HTTP firewalld service permanently and apply to runtime
-firewall-cmd --add-service=http --permanent
+# Allow HTTP permanently
+firewall-cmd --permanent --add-service=http
 firewall-cmd --reload
 ```
+
+## Runtime and Permanent Configuration
+
+| Configuration | Behavior |
+|---|---|
+| Runtime | Active immediately; lost after `firewall-cmd --reload` or firewalld restart. |
+| Permanent | Saved configuration; applied to runtime with `firewall-cmd --reload`. |
+
+> **Recommendation:** Use `--permanent`, then run `firewall-cmd --reload`.
 
 ## Zones
 
-A **zone** is a collection of firewall rules applied to incoming traffic based on:
+Zones apply firewall rules to incoming traffic based on source networks, network interfaces, or the default zone.
 
-1. **Source IP or network** (highest priority)
-2. **Network interface**
-3. **Default zone** (commonly `public`)
+For ordinary host-input traffic, zone selection generally follows this order:
 
-### Common Zones
+1. **Source IP address or network** assigned to a zone.
+2. **Network interface** assigned to a zone.
+3. **Default zone** for traffic that does not match a source or interface assignment.
 
-| Zone | Typical Use Case |
-|---|---|
-| `drop` | Drops packets without a reply. |
-| `block` | Rejects connections with an ICMP host-prohibited response. |
-| `public` | Default zone for untrusted networks with limited access. |
-| `dmz` | DMZ servers with selected incoming services allowed. |
-| `work` | Work networks where most systems are trusted. |
-| `home` | Home networks where most systems are trusted. |
-| `internal` | Internal networks with a higher level of trust. |
-| `trusted` | Accepts all connections. |
-| `external` | Supports NAT masquerading for routers or external-facing interfaces. |
-
-### ICMP in the `drop` Zone
-
-The `drop` zone drops incoming traffic that does not match an explicit allow rule, including ICMP traffic. Unlike the `block` zone, it does not send a rejection response.
-
-Use one of the following approaches to allow ICMP traffic in the `drop` zone.
-
-#### Option 1: Allow Selected ICMP Types
-
-Use ICMP block inversion when only specific ICMP message types should be allowed. With inversion enabled, the ICMP types listed as blocks are treated as allowed; all other ICMP types remain blocked or dropped.
-
-Before creating an ICMP exception, verify whether the ICMP type applies to IPv4, IPv6, or both:
+> **Note:** Firewalld policies and zone targets can add behavior beyond this basic model. Avoid overlapping source- and interface-based zone assignments unless they are deliberate and tested.
 
 ```bash
-firewall-cmd --info-icmptype=echo-request
+# List zones and show the default zone
+firewall-cmd --get-zones
+firewall-cmd --get-default-zone
+
+# Show active zones, interfaces, and sources
+firewall-cmd --get-active-zones
+
+# Inspect zone configuration
+firewall-cmd --list-all
+firewall-cmd --zone=<zone> --list-all
+firewall-cmd --list-all-zones
+
+# Set the default zone
+firewall-cmd --set-default-zone=<zone>
 ```
 
-For example, to allow inbound ping requests:
+> **Default-zone impact:** Setting the default zone changes the zone used by connections and interfaces that currently use the default zone. New unassigned NetworkManager connections also use the new default zone.
+>
+> Interfaces with an explicit NetworkManager `connection.zone` assignment are not changed.
+>
+> **Caution:** Before changing the default zone to `drop`, `block`, or another restrictive zone, confirm SSH and other required access is allowed in that zone or explicitly assign the management connection to an approved zone.
+
+### Determine Zone Assignment
+
+Check whether the active NetworkManager connection profile uses an explicit firewall zone or the system default zone.
 
 ```bash
-# Confirm whether echo-request applies to IPv4, IPv6, or both
-firewall-cmd --info-icmptype=echo-request
+# Identify the active connection profile and interface
+nmcli connection show --active
 
-# Enable ICMP block inversion
-firewall-cmd --permanent --zone=drop --add-icmp-block-inversion
+# Check the connection profile's explicit zone setting
+nmcli -f connection.id,connection.interface-name,connection.zone \
+  connection show "<connection-name>"
 
-# Allow echo-request traffic
-firewall-cmd --permanent --zone=drop --add-icmp-block=echo-request
+# Check the interface's active firewalld zone
+firewall-cmd --get-zone-of-interface=<interface>
 
-# Apply the permanent configuration
+# Check the default zone
+firewall-cmd --get-default-zone
+```
+
+| `connection.zone` Value | Meaning |
+|---|---|
+| Zone name, such as `public`, `internal`, or `drop` | The connection profile is explicitly assigned to that zone. |
+| Empty or `--` | The profile has no explicit zone and uses the current default zone. |
+
+> **Note:** Explicitly assigning `connection.zone` is optional for a simple single-interface server. It is useful when firewall behavior must remain unchanged if the system default zone changes.
+
+## Services and Ports
+
+Prefer a predefined firewalld service when one exists.
+
+```bash
+# List available services
+firewall-cmd --get-services
+
+# Show enabled services in the default zone
+firewall-cmd --list-services
+
+# Show ports and protocols defined by a service
+firewall-cmd --info-service=http
+
+# Add or remove a service in a specific zone
+firewall-cmd --permanent --zone=<zone> --add-service=<service>
+firewall-cmd --permanent --zone=<zone> --remove-service=<service>
+
+# Add or remove an individual port
+firewall-cmd --permanent --zone=<zone> --add-port=8080/tcp
+firewall-cmd --permanent --zone=<zone> --remove-port=8080/tcp
+
+# Apply permanent changes
 firewall-cmd --reload
 ```
 
-Verify the configuration:
+Verify:
+
+```bash
+firewall-cmd --zone=<zone> --list-services
+firewall-cmd --zone=<zone> --list-ports
+```
+
+## Custom Firewalld Services
+
+Create a custom service when an application uses nonstandard ports or multiple ports that should be managed as one named rule.
+
+```bash
+# Create the permanent service definition
+firewall-cmd --permanent --new-service=myapp
+
+# Set service metadata
+firewall-cmd --permanent --service=myapp \
+  --set-description="Allows My Application traffic."
+
+# Add application ports
+firewall-cmd --permanent --service=myapp --add-port=8443/tcp
+firewall-cmd --permanent --service=myapp --add-port=8444/tcp
+firewall-cmd --permanent --service=myapp --add-port=5353/udp
+
+# Load the service definition and enable it in a zone
+firewall-cmd --reload
+firewall-cmd --permanent --zone=public --add-service=myapp
+firewall-cmd --reload
+```
+
+Verify:
+
+```bash
+firewall-cmd --info-service=myapp
+firewall-cmd --zone=public --list-services
+```
+
+Remove a custom service:
+
+```bash
+# Remove from every zone where enabled
+firewall-cmd --permanent --zone=public --remove-service=myapp
+
+# Delete the definition
+firewall-cmd --permanent --delete-service=myapp
+firewall-cmd --reload
+```
+
+> **Note:** Creating a custom service does not open its ports. Add the service to the intended zone after creating it.
+
+## Interfaces and Source Networks
+
+Use NetworkManager to persistently assign a network interface to a firewall zone.
+
+```bash
+# Assign a NetworkManager connection profile to a zone
+nmcli connection modify "<connection-name>" connection.zone <zone>
+nmcli connection up "<connection-name>"
+
+# Assign a source network to a zone
+firewall-cmd --permanent --zone=internal --add-source=192.168.1.0/24
+
+# Remove a source network from a zone
+firewall-cmd --permanent --zone=internal --remove-source=192.168.1.0/24
+
+# Apply permanent firewalld changes
+firewall-cmd --reload
+
+# Verify active zones
+firewall-cmd --get-active-zones
+```
+
+{: .warning }
+> Changing the active connection profile can interrupt the current SSH session. Use console access or retain a separate administrative session when changing interface-zone assignments.
+
+## ICMP Exceptions in the `drop` Zone
+
+The `drop` zone drops unmatched traffic, including ICMP.
+
+Allow selected ICMP types with ICMP block inversion:
+
+```bash
+# Confirm supported ICMP type
+firewall-cmd --info-icmptype=echo-request
+
+# Enable inversion and allow ping requests
+firewall-cmd --permanent --zone=drop --add-icmp-block-inversion
+firewall-cmd --permanent --zone=drop --add-icmp-block=echo-request
+firewall-cmd --reload
+```
+
+Verify:
 
 ```bash
 firewall-cmd --zone=drop --query-icmp-block-inversion
 firewall-cmd --zone=drop --list-icmp-blocks
 ```
 
-Test the configuration from another host:
+To allow all ICMP for one protocol:
 
 ```bash
-# Test IPv4 ping
-ping <server-ipv4-address>
-
-# Test IPv6 ping
-ping6 <server-ipv6-address>
-```
-
-{: .note }
-> With ICMP block inversion enabled, the `--add-icmp-block` command is counterintuitive: it identifies ICMP types to allow rather than types to block. The installed `echo-request` type commonly supports both IPv4 and IPv6, but verify this with `firewall-cmd --info-icmptype=echo-request`.
-
-#### Option 2: Allow All ICMP by Protocol
-
-Use protocol rules when the zone should allow all ICMP message types.
-
-To allow all IPv4 ICMP traffic:
-
-```bash
+# IPv4 ICMP
 firewall-cmd --permanent --zone=drop --add-protocol=icmp
-```
 
-To allow all IPv6 ICMP traffic:
-
-```bash
+# IPv6 ICMP
 firewall-cmd --permanent --zone=drop --add-protocol=ipv6-icmp
-```
 
-Apply and verify the configuration:
-
-```bash
 firewall-cmd --reload
-firewall-cmd --zone=drop --list-protocols
 ```
 
 {: .warning }
-> Adding `icmp` or `ipv6-icmp` allows all ICMP message types for the applicable protocol, not only ping (`echo-request`). Use ICMP block inversion when only selected ICMP types should be permitted. Avoid broadly blocking ICMPv6 without validating network behavior, because IPv6 relies on ICMPv6 for functions beyond ping.
+> With ICMP block inversion enabled, `--add-icmp-block=<type>` identifies an ICMP type to allow rather than block.
+>
+> Do not broadly block ICMPv6 without validating IPv6 behavior. IPv6 requires ICMPv6 for functions beyond ping.
 
-## Runtime vs. Persistent Configuration
-
-| Configuration Type | Behavior |
-|---|---|
-| **Runtime** | Active immediately, but lost after `firewall-cmd --reload` or `systemctl restart firewalld`. |
-| **Permanent** | Saved configuration (`--permanent`). Run `firewall-cmd --reload` to apply it to the active runtime configuration. |
-
-{: .important }
-> Use `--permanent` for changes that must survive reboot or firewalld restart, then run `firewall-cmd --reload`.
-
-## Zone Management
+## Troubleshooting
 
 ```bash
-# List all zones and check the default zone
-firewall-cmd --get-zones
-firewall-cmd --get-default-zone
-
-# Set the default zone
-firewall-cmd --set-default-zone=ZONE
-
-# Inspect active, specific, or all zone configurations
-firewall-cmd --list-all
-firewall-cmd --list-all --zone=ZONE
-firewall-cmd --list-all-zones
-
-# Show active zones with their interfaces and sources
-firewall-cmd --get-active-zones
-```
-
-## Service Management
-
-Prefer predefined firewalld **services** over individual port rules when a suitable service definition exists.
-
-```bash
-# List available services, enabled services, or ports opened by a service
-firewall-cmd --get-services
-firewall-cmd --list-services
-firewall-cmd --info-service=http
-
-# Add a service (runtime only vs. permanent)
-firewall-cmd --add-service=SERVICE
-firewall-cmd --add-service=SERVICE --permanent
-firewall-cmd --add-service=SERVICE --zone=ZONE --permanent
-
-# Remove a service (runtime only vs. permanent)
-firewall-cmd --remove-service=SERVICE
-firewall-cmd --remove-service=SERVICE --permanent
-```
-
-## Custom Firewalld Services
-
-Create a custom firewalld service when an application uses nonstandard ports or when multiple ports should be managed as one named rule.
-
-{: .important }
-> Creating a service definition does **not** open its ports. After creating or modifying the definition, add the service to the required zone.
-
-### Create and Enable a Custom Service
-
-```bash
-# Create a new permanent service definition
-firewall-cmd --permanent --new-service=myapp
-
-# Add a short name and description
-firewall-cmd --permanent --service=myapp --set-short="My Application"
-firewall-cmd --permanent --service=myapp \
-  --set-description="Allows access to My Application."
-
-# Add one or more TCP or UDP ports to the named service
-firewall-cmd --permanent --service=myapp --add-port=8443/tcp
-firewall-cmd --permanent --service=myapp --add-port=8444/tcp
-firewall-cmd --permanent --service=myapp --add-port=5353/udp
-
-# Load the permanent service definition into the runtime configuration
-firewall-cmd --reload
-
-# Enable the named service in the intended zone
-firewall-cmd --permanent --zone=public --add-service=myapp
-firewall-cmd --reload
-
-# Verify the service definition and zone membership
-firewall-cmd --info-service=myapp
-firewall-cmd --zone=public --list-services
-```
-
-### Modify a Custom Service
-
-```bash
-# Display the current custom service definition
-firewall-cmd --info-service=myapp
-
-# Add another port to the service
-firewall-cmd --permanent --service=myapp --add-port=8445/tcp
-
-# Remove a port that is no longer required
-firewall-cmd --permanent --service=myapp --remove-port=8444/tcp
-
-# Update the service description
-firewall-cmd --permanent --service=myapp \
-  --set-description="Allows HTTPS and application traffic."
-
-# Apply and verify the updated definition
-firewall-cmd --reload
-firewall-cmd --info-service=myapp
-```
-
-### Delete a Custom Service
-
-```bash
-# Remove the service from each zone where it is enabled
-firewall-cmd --permanent --zone=public --remove-service=myapp
-
-# Delete the permanent custom service definition
-firewall-cmd --permanent --delete-service=myapp
-
-# Apply the deletion to the runtime configuration
-firewall-cmd --reload
-
-# Confirm that the service is no longer available
-firewall-cmd --get-services
-```
-
-{: .warning }
-> Do not modify packaged service files under `/usr/lib/firewalld/services/`. Package updates can replace those files. Create a custom service definition under `/etc/firewalld/services/` instead.
-
-## Port Management
-
-Use individual port rules when a predefined or custom named service is not appropriate.
-
-```bash
-# Add a port (runtime only vs. permanent)
-firewall-cmd --add-port=8080/tcp
-firewall-cmd --add-port=8080/tcp --permanent
-
-# Remove a port (runtime only vs. permanent)
-firewall-cmd --remove-port=8080/tcp
-firewall-cmd --remove-port=8080/tcp --permanent
-```
-
-## Interface and Source IP Management
-
-```bash
-# Assign an interface to a zone (runtime vs. permanent)
-firewall-cmd --add-interface=eno1 --zone=dmz
-firewall-cmd --add-interface=eno1 --zone=dmz --permanent
-
-# Remove an interface from its zone
-firewall-cmd --remove-interface=eno1
-firewall-cmd --remove-interface=eno1 --permanent
-
-# Assign a source network to a zone (runtime vs. permanent)
-firewall-cmd --add-source=192.168.1.0/24 --zone=trusted
-firewall-cmd --add-source=192.168.1.0/24 --zone=trusted --permanent
-
-# Remove a source network
-firewall-cmd --remove-source=192.168.1.0/24
-firewall-cmd --remove-source=192.168.1.0/24 --permanent
-```
-
-## Applying Changes
-
-```bash
-# Reload permanent configuration into runtime
-firewall-cmd --reload
-
-# Restart firewalld completely
-systemctl restart firewalld
-```
-
-{: .warning }
-> `firewall-cmd --reload` and `systemctl restart firewalld` discard runtime-only changes that were not saved with `--permanent`.
-
-## Common Workflows
-
-```bash
-# 1. Verify firewalld is active
+# Check service status
 systemctl status firewalld
 
-# 2. Add HTTP permanently, reload, and verify
-firewall-cmd --add-service=http --permanent
-firewall-cmd --reload
-firewall-cmd --list-all
-
-# 3. Create a named custom service and open it in the public zone
-firewall-cmd --permanent --new-service=myapp
-firewall-cmd --permanent --service=myapp --add-port=8443/tcp
-firewall-cmd --permanent --service=myapp --add-port=8444/tcp
-firewall-cmd --reload
-firewall-cmd --permanent --zone=public --add-service=myapp
-firewall-cmd --reload
-firewall-cmd --zone=public --list-services
-
-# 4. Add a custom TCP port permanently and reload
-firewall-cmd --add-port=2022/tcp --permanent
-firewall-cmd --reload
-firewall-cmd --list-all
-
-# 5. Allow a specific source network in the trusted zone
-firewall-cmd --permanent --add-source=192.168.0.0/24 --zone=trusted
-firewall-cmd --reload
+# Show active zones and rules
 firewall-cmd --get-active-zones
+firewall-cmd --list-all-zones
+
+# Check a service or port
+firewall-cmd --zone=<zone> --query-service=<service>
+firewall-cmd --zone=<zone> --query-port=8080/tcp
+
+# Confirm the local service is listening
+ss -ltnp '( sport = :8080 )'
+
+# Review firewalld logs
+journalctl -u firewalld -b --no-pager -n 100
 ```
+
+## Important Tips
+
+- Use `--permanent` followed by `firewall-cmd --reload` for persistent changes.
+- Prefer named firewalld services over individual port rules.
+- Use custom services for internally developed or multi-port applications.
+- Do not modify files under `/usr/lib/firewalld/services/`.
+- Verify the active zone before adding a service or port.
+- Use NetworkManager connection profiles for persistent interface-zone assignment.
+- Test firewall changes from a separate session before ending remote access.
+- Use source-based zone assignment only when it matches the approved network-security design.
+
+## References
+
+- [Red Hat Enterprise Linux 10: Using and configuring firewalld](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_firewalls_and_packet_filters/using-and-configuring-firewalld)
+- `man firewall-cmd`
+- `man firewalld`
+- `man firewalld.zone`
+- `man firewalld.service`
+- `man nmcli`
