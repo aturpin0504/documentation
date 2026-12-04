@@ -8,128 +8,277 @@ nav_order: 14
 
 # Network Fundamentals
 
+Network inspection, NetworkManager configuration, routing, hostname, and DNS basics.
+
+> **Scope:** RHEL 8–10 systems.
+>
+> **Administrative workflow:** Run configuration changes from the root shell after `sudo -i`.
+>
+> **Environment:** Managed hosts use internal services and Satellite. Do not assume direct internet access.
+
 ## IP Address Types
 
-- **IPv4:** 32-bit address format, such as `192.168.10.100`.
-- **IPv6:** 128-bit address format, such as `fe80::...`.
-- **Private IPv4 ranges:** `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`.
+| Type | Example |
+|---|---|
+| IPv4 | `192.168.10.100` |
+| IPv6 | `2001:db8::10` |
+| IPv6 link-local | `fe80::/10` |
+| IPv6 unique local address (ULA) | `fc00::/7` |
+| Private IPv4 | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` |
 
 ## Network Validation
 
 ```bash
-# Show all IP addresses or a specific interface
+# Show IP addresses
 ip addr show
-ip addr show dev ens33
+ip addr show dev <interface>
 
 # Show link state and statistics
 ip link show
-ip -s link show
+ip -s link show dev <interface>
 
 # Show routing table
 ip route show
 
-# Test connectivity
-ping -c 4 8.8.8.8
+# Show the route selected for a destination
+ip route get <destination-ip-or-hostname>
 
-# Show listening TCP/UDP sockets with numeric ports and owning processes
-ss -tulnp
+# Test connectivity to an approved internal gateway, DNS server, or application
+ping -c 4 <internal-ip-or-hostname>
 
-# Show all sockets (listening + active/established connections)
-ss -tulna
+# Show listening TCP and UDP sockets with owning processes
+ss -tulpn
+
+# Show active and listening TCP and UDP sockets
+ss -tupan
 ```
 
-A **socket** is a network communication endpoint—the combination of protocol (`TCP`/`UDP`), IP address, and port number (plus state such as `LISTEN` or `ESTAB`). Most daily troubleshooting only needs **`-l`** (listening ports) to verify a service is bound and listening; use **`-a`** only when you also need to inspect active client connections.
+## Test Destination Ports with `nc`
 
-### `ss` Options
+Use `nc` to test whether this host can establish a connection to a specific destination TCP port.
 
-| Option | Description |
+```bash
+# Confirm that nc is installed
+command -v nc
+
+# Test one destination TCP port
+nc -z -v -w 5 <hostname-or-ip> <tcp-port>
+
+# Force IPv4 or IPv6
+nc -4 -z -v -w 5 <hostname> <tcp-port>
+nc -6 -z -v -w 5 <hostname> <tcp-port>
+```
+
+Example:
+
+```bash
+# Test connectivity to an internal web service
+nc -z -v -w 5 <internal-hostname> 443
+```
+
+| Option | Purpose |
 |---|---|
-| `-t` | Show TCP sockets |
-| `-u` | Show UDP sockets |
-| `-l` | Show listening sockets only |
-| `-n` | Do not resolve service or host names |
-| `-p` | Show the process using the socket |
-| `-a` | Show all sockets (listening and non-listening/established) |
+| `-z` | Zero-I/O mode; test the connection without sending application data. |
+| `-v` | Display connection results. |
+| `-w <seconds>` | Set the connection timeout. |
+| `-4` | Force IPv4. |
+| `-6` | Force IPv6. |
 
-{: .warning }
-> Do not use `ifconfig`. Use the `ip` command instead.
+> **Result interpretation:**
+>
+> - A successful result confirms that a TCP connection was accepted from this host at that time.
+> - `Connection refused` commonly indicates that the destination is reachable but no service is listening on that TCP port.
+> - A timeout can indicate a firewall block, routing issue, unreachable host, or an unresponsive service.
+> - A successful TCP connection does not confirm that the application protocol, certificate, authentication, or application health is valid.
+
+### UDP Port Checks
+
+`nc` can send a UDP probe, but UDP has no connection handshake. A successful UDP result does **not** reliably prove that a service is listening.
+
+```bash
+nc -u -z -v -w 5 <hostname-or-ip> <udp-port>
+```
+
+Use application-specific testing or an approved monitoring method when validating UDP services.
+
+> **Note:** If `nc` is unavailable, verify whether the approved package is available through Satellite:
+>
+> ```bash
+> dnf provides '*/nc'
+> ```
+
+A socket is a network communication endpoint identified by protocol, address, port, and state.
+
+| `ss` Option | Description |
+|---|---|
+| `-t` | Show TCP sockets. |
+| `-u` | Show UDP sockets. |
+| `-l` | Show listening sockets only. |
+| `-a` | Show listening and active sockets. |
+| `-n` | Do not resolve names or service ports. |
+| `-p` | Show owning process information. |
+
+> **Note:** Use `ss -tulpn` to confirm a service is listening. Use `ss -tupan` when investigating active client connections.
+>
+> Do not use `ifconfig`; use `ip` and `nmcli`.
 
 ## NetworkManager (`nmcli`)
+
+NetworkManager manages connection profiles. A **connection profile name** is not always the same as the network interface name.
 
 ```bash
 # Check NetworkManager status
 systemctl status NetworkManager
 
-# List connection profiles and device status
-nmcli con show
-nmcli dev status
+# List connection profiles
+nmcli connection show
 
-# Inspect all settings on a connection profile
-nmcli con show ens192
+# List device status
+nmcli device status
 
-# Apply connection changes without restarting the interface
-nmcli device reapply ens192
+# Show settings for a connection profile
+nmcli connection show "<connection-name>"
+
+# Show runtime settings for an interface
+nmcli device show <interface>
+
+# Reapply supported profile changes to an active device
+nmcli device reapply <interface>
 ```
 
-### Changing IP, Subnet Mask, Gateway, and DNS
+## Configure Static IPv4 Addressing
 
-Use CIDR notation for the subnet mask (for example, `/24` for `255.255.255.0`, `/16` for `255.255.0.0`). Stage all changes with `nmcli con mod` first (your current SSH session stays active), then activate in one step with `nmcli con up` (do **not** run `nmcli con down` first):
+Use the connection profile name from `nmcli connection show`.
 
 ```bash
-# 1. Stage IP, subnet mask (/24), gateway, and DNS servers (replace ens192 with your connection name)
-nmcli con mod ens192 \
+# Configure address, gateway, DNS servers, and DNS search domain
+nmcli connection modify "<connection-name>" \
+  ipv4.method manual \
+  ipv4.addresses <ip-address>/<prefix> \
+  ipv4.gateway <gateway> \
+  ipv4.dns "<dns-server-1> <dns-server-2>" \
+  ipv4.dns-search "<dns-search-domain>"
+
+# Activate the updated profile
+nmcli connection up "<connection-name>"
+```
+
+Examples:
+
+```bash
+nmcli connection modify "Internal-LAN" \
+  ipv4.method manual \
   ipv4.addresses 10.0.0.50/24 \
   ipv4.gateway 10.0.0.1 \
   ipv4.dns "10.0.0.10 10.0.0.11" \
-  ipv4.method manual
+  ipv4.dns-search "example.internal"
 
-# Optional: add, remove, or set DNS search domains without overwriting other settings
-nmcli con mod ens192 +ipv4.dns 10.0.0.12
-nmcli con mod ens192 -ipv4.dns 10.0.0.12
-nmcli con mod ens192 ipv4.dns-search "example.com"
-
-# 2. Activate the new configuration (current SSH session will drop if the IP changed; reconnect on the new IP)
-nmcli con up ens192
+nmcli connection up "Internal-LAN"
 ```
 
-{: .note }
-> Use the VMware console if you are also changing the VM's VLAN/port group in vSphere, or if a typo in the IP/gateway leaves the VM unreachable.
-
-{: .important }
-> RHEL's resolver (`glibc`) supports a **maximum of 3 `nameserver` entries** in `/etc/resolv.conf`. Any DNS servers configured beyond the first 3 are silently ignored.
-
-## Network Configuration Files
-
-| File | Purpose |
-|---|---|
-| `/etc/NetworkManager/system-connections/` | NetworkManager connection keyfiles (legacy `ifcfg-*` files in `/etc/sysconfig/network-scripts/` on RHEL 8). |
-| `/etc/hostname` | System hostname. |
-| `/etc/hosts` | Static hostname-to-IP mappings. |
-| `/etc/resolv.conf` | DNS configuration; typically auto-generated. |
-| `/etc/nsswitch.conf` | Name-resolution lookup order. |
-
-## Hostname and DNS Configuration
+Add or remove a DNS server without replacing the existing list:
 
 ```bash
-# Set or inspect the system hostname
-hostnamectl set-hostname server1.example.com
-hostnamectl status
-
-# View DNS configuration or edit static host mappings
-cat /etc/resolv.conf
-vi /etc/hosts
-
-# Test name resolution through /etc/hosts and DNS
-getent hosts server1.example.com
-host server1.example.com
-```
-
-### `/etc/hosts` Format
-
-```text
-IP_ADDRESS FQDN ALIAS
-10.0.0.10 server1.example.com server1
+nmcli connection modify "<connection-name>" +ipv4.dns <dns-server>
+nmcli connection modify "<connection-name>" -ipv4.dns <dns-server>
 ```
 
 {: .warning }
-> Do not edit `/etc/resolv.conf` directly. NetworkManager can overwrite the file. Use `nmcli` to manage DNS settings.
+> Activating a profile after an IP, gateway, VLAN, or DNS change can interrupt the current SSH session. Use out-of-band console access when changing remote-host networking.
+
+## DNS and Hostname
+
+```bash
+# Set and display the hostname
+hostnamectl set-hostname <host>.<domain>
+hostnamectl status
+
+# Show configured DNS servers and search domains
+nmcli -f IP4.DNS,IP4.DOMAIN,IP6.DNS,IP6.DOMAIN device show <interface>
+
+# View resolver configuration
+cat /etc/resolv.conf
+
+# Edit static host mappings
+vi /etc/hosts
+
+# Test name resolution through NSS
+getent hosts <hostname>
+
+# Query DNS directly, if bind-utils is installed
+host <hostname>
+```
+
+`/etc/hosts` format:
+
+```text
+IP_ADDRESS FQDN ALIAS
+10.0.0.10 server1.example.internal server1
+```
+
+{: .important }
+> glibc supports a maximum of three `nameserver` entries in `/etc/resolv.conf`. Additional entries can be ignored.
+
+{: .warning }
+> Do not edit `/etc/resolv.conf` directly when NetworkManager manages DNS. Use `nmcli connection modify` to set DNS servers and search domains.
+
+## Network Configuration Files
+
+| Location | Purpose |
+|---|---|
+| `/etc/NetworkManager/system-connections/` | NetworkManager keyfiles. |
+| `/etc/hostname` | Persistent system hostname. |
+| `/etc/hosts` | Static hostname-to-IP mappings. |
+| `/etc/resolv.conf` | Resolver configuration, typically managed by NetworkManager. |
+| `/etc/nsswitch.conf` | Name-service lookup order. |
+| `/etc/sysconfig/network-scripts/` | Legacy `ifcfg` profiles on some RHEL 8 systems; not supported by NetworkManager on RHEL 10. |
+
+## Troubleshooting Sequence
+
+```bash
+# Check interface and address state
+ip addr show dev <interface>
+ip link show dev <interface>
+
+# Check active NetworkManager profile
+nmcli device status
+nmcli connection show --active
+
+# Check routes and selected path
+ip route show
+ip route get <destination-ip>
+
+# Check DNS configuration and name resolution
+nmcli -f IP4.DNS,IP4.DOMAIN device show <interface>
+getent hosts <hostname>
+
+# Check listening ports
+ss -tulpn
+
+# Review NetworkManager logs
+journalctl -u NetworkManager -b --no-pager -n 100
+```
+
+## Important Tips
+
+- Use meaningful NetworkManager connection-profile names.
+- Use CIDR notation, such as `/24`, for IPv4 and IPv6 addresses.
+- Test internal gateway, DNS, Satellite, and application connectivity; do not assume public internet access.
+- Use `ip route get <destination>` to identify the selected route and source address.
+- Use `getent hosts` to test the configured NSS name-resolution path.
+- Keep DNS configuration compatible with Active Directory requirements on realm-joined systems.
+- Use console access for remote IP, route, VLAN, or gateway changes.
+- Install optional tools such as `bind-utils` only from approved Satellite repositories.
+
+## References
+
+- [Red Hat Enterprise Linux 10: Configuring and managing networking](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_networking/)
+- [Red Hat Enterprise Linux 10: Configuring an Ethernet connection](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_networking/configuring-an-ethernet-connection)
+- `man ip`
+- `man ss`
+- `man nmcli`
+- `man hostnamectl`
+- `man resolv.conf`
+- `man nsswitch.conf`
+- `man hosts`
+- `man host`
