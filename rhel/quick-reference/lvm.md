@@ -6,116 +6,255 @@ grand_parent: RHEL
 nav_order: 18
 ---
 
-# Understanding Logical Volume Manager (LVM)
+# Logical Volume Manager (LVM)
+
+Create, extend, inspect, and mount LVM storage.
+
+> **Scope:** RHEL 8–10 systems.
+>
+> **Administrative workflow:** Run storage changes from the root shell after `sudo -i`.
+
+{: .warning }
+> LVM, partitioning, formatting, and `/etc/fstab` changes can cause data loss or boot failures. Verify every target device, partition, volume group, and logical volume before making changes.
 
 ## LVM Layers
 
 | Layer | Description |
 |---|---|
-| **Physical Volume (PV)** | A disk or partition initialized for LVM use. |
-| **Volume Group (VG)** | A pool of storage created from one or more physical volumes. |
-| **Logical Volume (LV)** | A virtual partition created from available space in a volume group. |
+| Physical Volume (PV) | Disk or partition initialized for LVM. |
+| Volume Group (VG) | Storage pool created from one or more PVs. |
+| Logical Volume (LV) | Virtual block device created from VG capacity. |
 
-LVM is the default storage configuration for many RHEL installations (commonly used for `/` and swap, but not `/boot`) and supports online resizing and adding capacity.
+```text
+Disk or partition → PV → VG → LV → File system → Mount point
+```
 
-## Viewing Storage
+## Inspect Storage
 
 ```bash
-# List block devices and hierarchy
-lsblk
+# Show disks, partitions, file systems, and mount points
+lsblk -f
 
-# Show physical volume, volume group, and logical volume summaries
+# Show LVM summaries
 pvs
 vgs
 lvs
 
-# Display UUIDs for /etc/fstab
+# Show detailed LVM information
+pvdisplay
+vgdisplay
+lvdisplay
+
+# Show file system UUIDs
 blkid
 
-# Show file system disk usage
+# Show mounted file system capacity and sources
 df -h
+findmnt
 ```
 
-For LVM-backed entries in `/etc/fstab`, reference either `/dev/vgname/lvname` (from `lvs`) or `UUID="..."` (from `blkid`).
+## Create New LVM Storage
 
-## Creating New LVM Storage
+Example: create a 10 GB XFS logical volume from a new empty disk.
 
 ```bash
-# 1. View the new disk
-lsblk
+# 1. Confirm the new disk is correct and unused
+lsblk -f
 
-# 2. Create a volume group
+# 2. Initialize the disk as an LVM physical volume
+pvcreate /dev/sdb
+
+# 3. Create a volume group
 vgcreate vgdata /dev/sdb
 
-# 3. Create a 10 GB logical volume
+# 4. Create a logical volume
 lvcreate -n lvdata -L 10G vgdata
 
-# 4. Create an XFS file system
+# 5. Create an XFS file system
 mkfs.xfs /dev/vgdata/lvdata
 
-# 5. Create the mount point and add an /etc/fstab entry
-mkdir /data
-# /dev/vgdata/lvdata /data xfs defaults 0 2
+# 6. Create a mount point
+mkdir -p /data
 
-# 6. Mount all /etc/fstab entries and verify
+# 7. Obtain the UUID
+blkid /dev/vgdata/lvdata
+```
+
+Add the UUID-based entry to `/etc/fstab`:
+
+```fstab
+UUID=<uuid> /data xfs defaults 0 0
+```
+
+Validate and mount:
+
+```bash
+findmnt --verify --verbose
 mount -a
+findmnt -M /data
 df -h /data
 ```
 
-## VMware: Extending an Existing VMDK
+## Extend an Existing Logical Volume
 
-When a VMware virtual disk (`/dev/sda`) is expanded in vSphere while the VM remains online:
+Use available free space in the existing volume group:
 
 ```bash
-# 1. Rescan the disk for the new size and verify
-echo 1 > /sys/class/block/sda/device/rescan
-lsblk
-
-# 2. Resize the physical volume and confirm free VG space
-pvresize /dev/sda2
+# Check free space
 vgs
+lvs
 
-# 3. Extend the logical volume and file system, then verify
-lvextend -l +100%FREE -r /dev/vgdata/lvdata
-df -h /data
+# Extend the LV by 5 GB and grow the file system
+lvextend -L +5G -r /dev/<vg-name>/<lv-name>
+
+# Extend the LV using all remaining VG free space
+lvextend -l +100%FREE -r /dev/<vg-name>/<lv-name>
+
+# Verify
+lvs
+df -h <mount-point>
 ```
 
-## VMware: Adding a New Disk to an Existing Volume Group
+| Option | Purpose |
+|---|---|
+| `-r` | Resize the file system after resizing the logical volume. |
+| `-L` | Specify an absolute size or increase, such as `+5G`. |
+| `-l` | Specify extents or a percentage, such as `+100%FREE`. |
 
-When a new disk (`/dev/sdc`) is attached to a running VM:
+> **Tip:** Use `-r` with `lvextend` when increasing an LV with an XFS or ext4 file system.
+
+## Extend a VMware VMDK Backing an Existing PV
+
+After expanding a VMDK in vSphere, identify the physical disk that backs the target logical volume, rescan the disk, expand the PV, then extend the LV and file system.
+
+### Identify the Backing Disk
+
+Trace the mount point to its logical volume, physical volume, and parent disk:
 
 ```bash
-# 1. Rescan the SCSI bus (if needed) and verify the new disk
-echo "- - -" > /sys/class/scsi_host/host0/scan
-lsblk
+# Identify the source device for the affected mount point
+findmnt -no SOURCE <mount-point>
 
-# 2. Add the disk to the existing volume group and verify free space
-vgextend vgdata /dev/sdc
-vgs
+# Identify the LV and backing PV device or partition
+lvs -o lv_path,vg_name,devices
 
-# 3. Extend an existing LV (and file system), or create a new LV
-lvextend -l +100%FREE -r /dev/vgdata/lvdata
-# Or: lvcreate -n lvdata2 -L 20G vgdata
+# Confirm PV size and free space
+pvs -o pv_name,vg_name,pv_size,pv_free
+
+# Identify the parent disk of the PV
+lsblk -o NAME,PKNAME,SIZE,TYPE,MOUNTPOINTS
 ```
 
-## Physical Volume, Volume Group, and Logical Volume Commands
+For example, if `lvs` shows the LV uses `/dev/sda2`, rescan the parent disk `sda`, not the partition `sda2`.
+
+### Rescan and Expand Storage
 
 ```bash
-# Physical Volumes
+# Rescan the parent VMware SCSI disk
+echo 1 > /sys/class/block/<disk>/device/rescan
+
+# Verify the updated disk size
+lsblk
+```
+
+If the PV uses the entire disk:
+
+```bash
+pvresize /dev/<disk>
+```
+
+If the PV uses a partition, expand the partition using the approved partition-management procedure, then re-read the partition table and resize the PV:
+
+```bash
+# Re-read the updated partition table
+partprobe /dev/<disk>
+
+# Expand the PV after the partition has been extended
+pvresize /dev/<disk-partition>
+```
+
+Confirm available VG capacity:
+
+```bash
+pvs
+vgs
+```
+
+Extend the logical volume and file system:
+
+```bash
+lvextend -l +100%FREE -r /dev/<vg-name>/<lv-name>
+df -h <mount-point>
+```
+
+> **Note:** `<disk>` is the parent disk name, such as `sda`, `sdb`, or `vda`. `<disk-partition>` is the LVM PV path, such as `/dev/sda2`.
+>
+> If the PV uses a partition, expanding the VMDK alone does not make new space available to LVM. Extend the partition before running `pvresize`.
+
+## Add a New VMware Disk to an Existing VG
+
+After adding a new disk in vSphere, verify that RHEL detects it:
+
+```bash
+lsblk -f
+```
+
+If the disk does not appear, rescan SCSI hosts:
+
+```bash
+for host in /sys/class/scsi_host/host*; do
+    echo "- - -" > "${host}/scan"
+done
+
+lsblk -f
+```
+
+Initialize the new disk and extend the existing VG:
+
+```bash
+# Initialize the new disk as a PV
+pvcreate /dev/sdc
+
+# Add the PV to the existing VG
+vgextend <vg-name> /dev/sdc
+
+# Verify free space
+pvs
+vgs
+```
+
+Extend an existing LV:
+
+```bash
+lvextend -l +100%FREE -r /dev/<vg-name>/<lv-name>
+```
+
+Or create a new LV:
+
+```bash
+lvcreate -n lvdata2 -L 20G <vg-name>
+mkfs.xfs /dev/<vg-name>/lvdata2
+```
+
+## Common LVM Commands
+
+```bash
+# Physical volumes
 pvcreate /dev/sdb
 pvresize /dev/sda2
 pvs
 pvdisplay
 pvremove /dev/sdb
 
-# Volume Groups
+# Volume groups
 vgcreate vgdata /dev/sdb
 vgextend vgdata /dev/sdc
+vgreduce vgdata /dev/sdc
 vgs
 vgdisplay
 vgremove vgdata
 
-# Logical Volumes
+# Logical volumes
 lvcreate -n lvdata -L 10G vgdata
 lvcreate -n lvdata -l 50%FREE vgdata
 lvcreate -n lvdata -l 100%FREE vgdata
@@ -126,92 +265,150 @@ lvdisplay
 lvremove /dev/vgdata/lvdata
 ```
 
-### Logical Volume Resize Options
+{: .warning }
+> `pvremove`, `vgremove`, and `lvremove` destroy LVM metadata or logical volumes.
+>
+> Before `pvremove`, remove the PV from its volume group with `vgreduce <vg-name> <pv-path>`. Before `vgremove`, remove or deactivate all logical volumes in that VG. Confirm targets are unused, unmounted, and no longer required.
 
-| Option | Description |
+## File Systems
+
+| Type | Notes |
 |---|---|
-| `-r` | Automatically resize the file system after resizing the logical volume. |
-| `-L` | Specify size in bytes, MB, GB, and so on. A `+` adds capacity; an absolute value sets total capacity. |
-| `-l` | Specify extents or a percentage, such as `%FREE` or `%VG`. |
-
-{: .tip }
-> Use `-r` with `lvextend` to resize the file system automatically after increasing the logical volume.
-
-## File System Types and Creation
-
-| Type | Description |
-|---|---|
-| `xfs` | Default file system type in RHEL; can grow but cannot shrink. |
-| `ext4` | Can grow and shrink; shrinking requires the file system to be unmounted. |
-| `tmpfs` | Temporary file system stored in RAM. |
-| `swap` | Virtual memory swap space. |
+| `xfs` | Default RHEL file system; can grow but cannot shrink. |
+| `ext4` | Can grow and shrink; shrinking requires an offline procedure. |
+| `swap` | Swap space for virtual memory. |
+| `tmpfs` | Temporary memory-backed file system. |
 
 ```bash
-# Format as XFS, Ext4, or swap
-mkfs.xfs /dev/vgdata/lvdata
-mkfs.ext4 /dev/vgdata/lvdata
-mkswap /dev/vgdata/lvswap
+# Create file systems
+mkfs.xfs /dev/<vg-name>/<lv-name>
+mkfs.ext4 /dev/<vg-name>/<lv-name>
+mkswap /dev/<vg-name>/<swap-lv>
 ```
 
 {: .warning }
-> Formatting commands such as `mkfs.xfs`, `mkfs.ext4`, and `mkswap` overwrite existing file system metadata. Verify the target device before running them.
+> `mkfs.xfs`, `mkfs.ext4`, and `mkswap` overwrite existing file-system metadata. Verify the target with `lsblk -f`, `pvs`, `vgs`, and `lvs` before running them.
 
 ## Mounting and `/etc/fstab`
 
+### File System Logical Volumes
+
+Use these commands for an LV formatted with a file system, such as XFS or ext4.
+
 ```bash
-# Mount by device path or UUID, unmount, or mount all /etc/fstab entries
-mount /dev/vgdata/lvdata /data
-mount UUID="xxx" /data
-umount /data
-mount -a
+# Temporarily mount a file system
+mount /dev/<vg-name>/<lv-name> <mount-point>
 
-# Activate swap and check swap usage
-swapon /dev/vgdata/lvswap
-free -h
+# Unmount a file system
+umount <mount-point>
 
-# Verify /etc/fstab syntax and mounted file systems
-findmnt --verify
+# Verify mounted file systems
+findmnt
 df -h
 ```
 
-### `/etc/fstab` Fields
-
-| Field | Description |
-|---|---|
-| Device | Device name, UUID, or label. |
-| Mount Point | Directory where the file system is mounted. |
-| File System Type | `xfs`, `ext4`, `swap`, `tmpfs`, and so on. |
-| Options | `defaults` or specific mount options. |
-| Dump | `0` disables dump backup support; `1` enables it. |
-| `fsck` Order | `0` disables checks; `1` is normally for the root file system; `2` is for other file systems. |
-
-### Common Mount Options
-
-| Option | Description |
-|---|---|
-| `defaults` | Use default mount options. |
-| `ro` / `rw` | Mount read-only or read-write. |
-| `noexec` | Prevent program execution from the file system. |
-| `nosuid` | Ignore SUID and SGID bits. |
-| `nodev` | Ignore device files. |
-| `_netdev` | Wait for network availability; used for network file systems. |
-
-### `/etc/fstab` Examples
+Add persistent file-system mounts to `/etc/fstab`:
 
 ```fstab
-# Logical volume using device path
-/dev/vgdata/lvdata /data xfs defaults 0 2
+# XFS logical volume
+UUID=<uuid> /data xfs defaults 0 0
 
-# Logical volume using UUID
-UUID="xxx" /data xfs defaults 0 2
+# ext4 logical volume
+UUID=<uuid> /data ext4 defaults 0 2
+```
 
-# Swap logical volume
-/dev/vgdata/lvswap swap swap defaults 0 0
+### Swap Logical Volumes
 
-# Basic tmpfs mount and size-limited tmpfs mount
-tmpfs /tmp tmpfs defaults 0 0
-tmpfs /tmp tmpfs size=2G,mode=1777 0 0
+Swap is not mounted with `mount`. Create, activate, and persist it separately.
+
+```bash
+# Create swap metadata on a new logical volume
+mkswap /dev/<vg-name>/<swap-lv>
+
+# Display the swap UUID
+lsblk -no UUID /dev/<vg-name>/<swap-lv>
+
+# Activate the swap LV immediately
+swapon -v /dev/<vg-name>/<swap-lv>
+
+# Verify active swap
+swapon --show
+free -h
+```
+
+Add persistent swap activation to `/etc/fstab`:
+
+```fstab
+UUID=<uuid> none swap defaults 0 0
+```
+
+To remove swap:
+
+```bash
+# Disable the active swap LV
+swapoff -v /dev/<vg-name>/<swap-lv>
+
+# Remove the corresponding /etc/fstab entry
+vi /etc/fstab
+
+# Verify active swap
+swapon --show
 ```
 
 {: .warning }
-> Test `/etc/fstab` with `mount -a` before rebooting. An invalid entry can prevent normal boot or delay startup.
+> Before running `swapoff`, confirm sufficient available RAM. Disabling active swap can cause memory pressure or trigger the OOM killer if the system cannot move swapped pages back into memory.
+
+### `/etc/fstab` Reference
+
+| File System Type | Example Entry |
+|---|---|
+| XFS | `UUID=<uuid> /data xfs defaults 0 0` |
+| ext4 | `UUID=<uuid> /data ext4 defaults 0 2` |
+| Swap | `UUID=<uuid> none swap defaults 0 0` |
+
+Validate persistent storage changes before rebooting:
+
+```bash
+findmnt --verify --verbose
+mount -a
+swapon -a
+findmnt
+swapon --show
+```
+
+{: .warning }
+> `mkswap` overwrites existing file-system metadata. Confirm the target logical volume before running it.
+>
+> Test `/etc/fstab` with `findmnt --verify --verbose`, `mount -a`, and `swapon -a` before rebooting.
+
+## Important Tips
+
+- Run `pvcreate` before `vgcreate` or `vgextend`.
+- Use UUIDs in `/etc/fstab` for persistent mounts and swap.
+- Confirm available VG capacity with `vgs` before extending an LV.
+- Use `lvextend -r` to grow the LV and supported file system together.
+- Expand a VMware-backed PV partition before running `pvresize` when the PV does not occupy the full disk.
+- XFS can grow but cannot shrink.
+- Swap uses `mkswap`, `swapon`, `swapoff`, and `/etc/fstab`; do not use `mount` or `umount`.
+- Use `lsblk -f`, `pvs`, `vgs`, `lvs`, and `findmnt` to verify targets before destructive actions.
+
+## References
+
+- [Red Hat Enterprise Linux 10: Configuring and managing logical volumes](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_logical_volumes/)
+- [Red Hat Enterprise Linux 10: Managing file systems](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_file_systems/)
+- [Red Hat Enterprise Linux 10: Getting started with swap](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_storage_devices/getting-started-with-swap)
+- `man lvm`
+- `man pvcreate`
+- `man pvresize`
+- `man vgcreate`
+- `man vgextend`
+- `man vgreduce`
+- `man lvcreate`
+- `man lvextend`
+- `man mkfs.xfs`
+- `man mkfs.ext4`
+- `man mkswap`
+- `man swapon`
+- `man swapoff`
+- `man fstab`
+- `man findmnt`
