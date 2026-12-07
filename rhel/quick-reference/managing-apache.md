@@ -8,24 +8,18 @@ nav_order: 17
 
 # Managing Apache HTTP Services
 
-Apache installation, core configuration, virtual hosts, SELinux, firewalld, and TLS basics.
+Apache installation, configuration, virtual hosts, SELinux, firewalld, and TLS basics.
 
-> **Scope:** RHEL 8–10 systems.
->
-> **Administrative workflow:** Run configuration changes from the root shell after `sudo -i`.
->
+> **Scope:** RHEL 8–10 systems.  
+> **Administrative workflow:** Run configuration changes from the root shell after `sudo -i`.  
 > **Content source:** Install packages from approved Satellite repositories.
 
 ## Install and Manage Apache
 
 ```bash
-# Install Apache and TLS support
 dnf install -y httpd mod_ssl
 
-# Enable and start Apache
 systemctl enable --now httpd
-
-# Check, reload, or restart Apache
 systemctl status httpd
 systemctl reload httpd
 systemctl restart httpd
@@ -35,149 +29,120 @@ systemctl restart httpd
 
 | Location | Purpose |
 |---|---|
-| `/etc/httpd/conf/httpd.conf` | Main Apache configuration file. |
+| `/etc/httpd/conf/httpd.conf` | Main Apache configuration. |
 | `/etc/httpd/conf.d/` | Local configuration drop-ins. |
 | `/etc/httpd/conf.modules.d/` | Packaged module configuration. |
-| `/var/www/html/` | Default web-content directory. |
-| `/var/log/httpd/` | Apache access and error logs. |
+| `/var/www/html/` | Default content directory. |
+| `/var/log/httpd/` | Access and error logs. |
 
-> **Recommendation:** Create locally managed settings in `/etc/httpd/conf.d/`. Do not modify package-provided configuration unless required by an approved procedure.
+> Create local configuration in `/etc/httpd/conf.d/`. Do not change package-provided configuration unless an approved procedure requires it.
 
 ## Core Directives
 
 | Directive | Purpose |
 |---|---|
-| `ServerRoot "/etc/httpd"` | Base directory for relative Apache configuration and runtime paths. |
-| `ServerName` | Primary hostname for the server or virtual host. |
-| `ServerAlias` | Additional hostnames for the virtual host. |
-| `DocumentRoot` | Directory containing web content. |
-| `Listen` | Address or port Apache listens on. |
-| `DirectoryIndex` | Default file served for a directory request. |
-| `ErrorLog` | Error-log location. |
-| `CustomLog` | Access-log location and format. |
-| `Redirect` | Redirects one URL path to another URL. |
-| `User apache` | Unprivileged account used by Apache worker processes. Global setting; do not set inside `<VirtualHost>`. |
-| `Group apache` | Primary group used by Apache worker processes. Global setting; do not set inside `<VirtualHost>`. |
+| `ServerRoot "/etc/httpd"` | Base for relative configuration and runtime paths. |
+| `ServerName` / `ServerAlias` | Primary and additional virtual-host names. |
+| `DocumentRoot` | Web-content directory. |
+| `Listen` | Listening address or port. |
+| `DirectoryIndex` | Default directory-request file. |
+| `ErrorLog` / `CustomLog` | Error/access log path and format. |
+| `Redirect` | Redirect one URL path to another. |
+| `User apache` / `Group apache` | Global Apache worker-process account/group; do not place in `<VirtualHost>`. |
 
-> **Caution:** Apache starts with privileges needed to bind ports and open logs, then runs worker processes as the configured `User` and `Group`, typically `apache:apache` on RHEL.
->
-> Do not change `User` or `Group` merely to grant Apache write access to application files. Keep static content read-only to Apache, and use narrowly scoped writable directories with the appropriate SELinux context, such as `httpd_sys_rw_content_t`.
+Apache starts with privileges needed to bind ports and open logs, then normally runs workers as `apache:apache`.
 
-`ServerRoot` is normally `/etc/httpd` on RHEL. Relative paths are interpreted from `ServerRoot`.
+> Do not change `User` or `Group` merely to grant write access. Keep static content read-only and use narrowly scoped writable directories with `httpd_sys_rw_content_t`.
 
-For example:
+Relative paths resolve from `ServerRoot`, normally `/etc/httpd`:
 
 ```apache
 ServerRoot "/etc/httpd"
 ErrorLog logs/error_log
 ```
 
-The relative log path resolves under the Apache ServerRoot. Prefer absolute paths for locally managed logs, certificates, keys, and content locations.
-
-Check the configured ServerRoot:
+Prefer absolute paths for locally managed logs, certificates, keys, and content.
 
 ```bash
 grep -E '^[[:space:]]*ServerRoot' /etc/httpd/conf/httpd.conf
 ```
 
-## Common Configuration Blocks
+## Configuration Blocks and Directory Access
 
-| Block | Applies To | Purpose |
+| Block | Applies to | Purpose |
 |---|---|---|
-| `<VirtualHost>` | IP address, port, or hostname | Defines a separate website or listener. |
-| `<Directory>` | File-system directory path | Controls access and options for a directory and its contents. |
-| `<Files>` | Filename | Applies directives to specific filenames. |
-| `<Location>` | URL path | Applies directives to a URL path rather than a file-system path. |
-| `<IfModule>` | Loaded module | Applies directives only when a module is loaded. |
-
-Examples:
+| `<VirtualHost>` | IP, port, or hostname | Separate site or listener. |
+| `<Directory>` | File-system directory | Directory access and options. |
+| `<Files>` | Filename | Directives for specified files. |
+| `<Location>` | URL path | Directives for URL paths, not file-system paths. |
+| `<IfModule>` | Loaded module | Apply settings only when module is loaded. |
 
 ```apache
-# Name- and port-based virtual host
 <VirtualHost *:80>
     ServerName site1.example.internal
 </VirtualHost>
 
-# File-system access control
 <Directory /var/www/site1>
     Require all granted
 </Directory>
 
-# URL-path access control
 <Location /admin>
     Require all denied
 </Location>
 
-# Protect a specific filename
 <Files ".htaccess">
     Require all denied
 </Files>
 
-# Apply TLS settings only when mod_ssl is loaded
 <IfModule ssl_module>
     SSLEngine on
 </IfModule>
 ```
 
-> **Note:** Use `<Directory>` for file-system paths and `<Location>` for URL paths. Do not use `<Location>` as a substitute for file-system access control.
-
-## Directory Access Control
+> Use `<Directory>` for file-system paths and `<Location>` for URLs. Do not use `<Location>` as a substitute for file-system access control.
 
 | Directive | Purpose |
 |---|---|
-| `Require all granted` | Allow access. |
-| `Require all denied` | Deny access. |
-| `AllowOverride None` | Disable `.htaccess` overrides. |
-| `Options -Indexes` | Prevent directory listings. |
+| `Require all granted` / `Require all denied` | Allow / deny access. |
+| `AllowOverride None` | Ignore `.htaccess` files. |
+| `Options -Indexes` | Disable directory listings. |
 | `Options +FollowSymLinks` | Permit symbolic-link following. |
 | `Options None` | Disable directory options. |
 
 ### `.htaccess` and `AllowOverride`
 
-Use centrally managed Apache configuration by default:
+Use centrally managed configuration by default:
 
 ```apache
 AllowOverride None
 ```
 
-`AllowOverride None` causes Apache to ignore `.htaccess` files. This is the preferred setting for managed RHEL servers because configuration remains in `/etc/httpd/conf.d/` and Apache does not need to search directories for `.htaccess` files.
-
-Enable `.htaccess` only when an application or approved delegated-administration requirement needs it.
+This keeps configuration in `/etc/httpd/conf.d/` and avoids Apache searching directories for `.htaccess` files. Enable overrides only for approved application or delegated-administration requirements.
 
 | Requirement | Setting |
 |---|---|
-| Standard centrally managed site | `AllowOverride None` |
-| Application requires rewrite or redirect rules in `.htaccess` | `AllowOverride FileInfo` |
-| Application requires only specific rewrite directives | `AllowOverride None` with `AllowOverrideList RewriteEngine RewriteRule RewriteCond` |
-| Application explicitly requires broad `.htaccess` control | `AllowOverride All` |
-
-Example limited rewrite support:
+| Centrally managed site | `AllowOverride None` |
+| Rewrite/redirect rules in `.htaccess` | `AllowOverride FileInfo` |
+| Only selected rewrite directives | `AllowOverride None` with `AllowOverrideList RewriteEngine RewriteRule RewriteCond` |
+| Broad application requirement | `AllowOverride All` |
 
 ```apache
+# Limited .htaccess support
 <Directory /var/www/site1>
     Require all granted
     AllowOverride FileInfo
     Options -Indexes +FollowSymLinks
 </Directory>
-```
 
-Example specific-directive allowlist:
-
-```apache
+# Specific directive allowlist
 <Directory /var/www/site1>
     Require all granted
     AllowOverride None
     AllowOverrideList RewriteEngine RewriteRule RewriteCond
     Options -Indexes +FollowSymLinks
 </Directory>
-```
 
-{: .warning }
-> Do not use `AllowOverride All` unless the application explicitly requires broad `.htaccess` control. Enable overrides only for the required directory; do not enable them globally or under `<Directory />`.
-
-Recommended baseline:
-
-```apache
+# Recommended baseline
 <Directory /var/www/site1>
     Require all granted
     AllowOverride None
@@ -185,17 +150,14 @@ Recommended baseline:
 </Directory>
 ```
 
-> **Recommendation:** Use `AllowOverride None` unless the application requires `.htaccess`. Use `Options -Indexes` unless directory browsing is required.
+{: .warning }
+> Do not use `AllowOverride All` unless explicitly required. Limit overrides to required directories; do not enable them globally or under `<Directory />`. Use `AllowOverride None` and `Options -Indexes` unless application requirements differ.
 
-## Create an HTTP Virtual Host
-
-Create a local configuration file:
+## HTTP Virtual Hosts
 
 ```bash
 vi /etc/httpd/conf.d/site1.conf
 ```
-
-Example:
 
 ```apache
 <VirtualHost *:80>
@@ -214,8 +176,6 @@ Example:
 </VirtualHost>
 ```
 
-Create web content:
-
 ```bash
 mkdir -p /var/www/site1
 vi /var/www/site1/index.html
@@ -224,21 +184,15 @@ chown root:root /var/www/site1 /var/www/site1/index.html
 chmod 0755 /var/www/site1
 chmod 0644 /var/www/site1/index.html
 restorecon -RFv /var/www/site1
-```
 
-Validate and apply:
-
-```bash
 httpd -t
 systemctl reload httpd
 httpd -S
 ```
 
-> **Note:** Apache uses the first applicable virtual host loaded as the default for unmatched requests. Use `httpd -S` to review parsing and load order.
+> Apache uses the first applicable loaded virtual host as the default for unmatched requests. Use `httpd -S` to review parsing and load order.
 
-## HTTP-to-HTTPS Redirect
-
-Use a separate HTTP virtual host to redirect users to HTTPS:
+### HTTP-to-HTTPS Redirect
 
 ```apache
 <VirtualHost *:80>
@@ -249,60 +203,47 @@ Use a separate HTTP virtual host to redirect users to HTTPS:
 </VirtualHost>
 ```
 
-| Redirect Status | Meaning |
+| Status | Meaning |
 |---|---|
-| `permanent` | HTTP `301`; clients can cache the redirect. |
+| `permanent` | HTTP `301`; clients can cache it. |
 | `temp` | HTTP `302`; temporary redirect. |
-| `seeother` | HTTP `303`; client should retrieve the target with `GET`. |
+| `seeother` | HTTP `303`; retrieve target with `GET`. |
 | `gone` | HTTP `410`; resource permanently removed. |
 
-> **Note:** For multiple HTTP sites, give each port `80` virtual host its own `ServerName` and redirect target.
+> For multiple HTTP sites, give each port-`80` virtual host a distinct `ServerName` and redirect target.
 
-## SELinux for Apache
+## SELinux and Firewall
 
-Content under `/var/www/` is normally mapped to `httpd_sys_content_t`.
-
-For content outside `/var/www/`, define a persistent context rule:
+`/var/www/` content normally maps to `httpd_sys_content_t`. For other paths, create persistent file-context rules.
 
 ```bash
 # Read-only content
 semanage fcontext -a -t httpd_sys_content_t "/srv/www/site1(/.*)?"
 restorecon -RFv /srv/www/site1
-```
 
-For directories Apache must write to:
-
-```bash
-# Writable application directory
+# Writable application content
 semanage fcontext -a -t httpd_sys_rw_content_t "/srv/www/site1/uploads(/.*)?"
 restorecon -RFv /srv/www/site1/uploads
 ```
 
-| Content Type | Ownership | Typical Mode | SELinux Type |
+| Content | Ownership | Typical mode | SELinux type |
 |---|---|---|---|
-| Static content and application code | `root:root` | `0755` directories, `0644` files | `httpd_sys_content_t` |
-| Writable directories, such as uploads or cache | Application-specific | Minimum required | `httpd_sys_rw_content_t` |
+| Static content/application code | `root:root` | Directories `0755`, files `0644` | `httpd_sys_content_t` |
+| Required writable paths, such as uploads/cache | Application-specific | Minimum required | `httpd_sys_rw_content_t` |
 
 {: .warning }
-> Limit Apache write access to only required directories. Do not make the complete `DocumentRoot` writable by Apache unless required by the application design.
-
-## Firewall Rules
+> Limit Apache write access to required paths. Do not make the entire `DocumentRoot` writable by Apache unless the application design requires it.
 
 ```bash
-# Allow HTTP and HTTPS
 firewall-cmd --permanent --add-service=http
 firewall-cmd --permanent --add-service=https
 firewall-cmd --reload
-
-# Verify
 firewall-cmd --list-services
 ```
 
-## Configure a Nonstandard Apache Port
+### Nonstandard HTTP Port
 
-Apache requires both a matching `Listen` directive and an SELinux `http_port_t` label.
-
-Example configuration:
+Apache requires both `Listen` and an SELinux `http_port_t` label.
 
 ```apache
 Listen 3131
@@ -313,90 +254,107 @@ Listen 3131
 </VirtualHost>
 ```
 
-Configure SELinux and firewalld:
-
 ```bash
-# Add the port label
 semanage port -a -t http_port_t -p tcp 3131
-
-# If the port already has a different label
 semanage port -m -t http_port_t -p tcp 3131
 
-# Open the port
 firewall-cmd --permanent --add-port=3131/tcp
 firewall-cmd --reload
 
-# Validate and restart Apache
+httpd -t
+systemctl restart httpd
+ss -ltnp '( sport = :3131 )'
+```
+
+## TLS and HTTPS
+
+Use `mod_ssl` and the active system cryptographic policy.
+
+```bash
+vi /etc/httpd/conf.d/site1-ssl.conf
+```
+
+```apache
+<VirtualHost *:443>
+    ServerName site1.example.internal
+    ServerAlias site1
+    DocumentRoot /var/www/site1
+
+    <Directory /var/www/site1>
+        Require all granted
+        AllowOverride None
+        Options -Indexes +FollowSymLinks
+    </Directory>
+
+    SSLEngine on
+    SSLCipherSuite PROFILE=SYSTEM
+
+    # Leaf certificate followed by intermediate certificates when required
+    SSLCertificateFile /etc/pki/tls/certs/site1.crt
+    SSLCertificateKeyFile /etc/pki/tls/private/site1.key
+
+    ErrorLog /var/log/httpd/site1-ssl-error.log
+    CustomLog /var/log/httpd/site1-ssl-access.log combined
+</VirtualHost>
+```
+
+```bash
+chown root:root /etc/pki/tls/private/site1.key
+chmod 0600 /etc/pki/tls/private/site1.key
+restorecon -v /etc/pki/tls/private/site1.key
+
 httpd -t
 systemctl restart httpd
 ```
 
-Verify:
+> Certificate Subject Alternative Names must include `ServerName` and required `ServerAlias` values.
+>
+> Use `SSLCipherSuite PROFILE=SYSTEM` to align with the active RHEL crypto policy. Do not hard-code ciphers or TLS protocols without validating RHEL version, FIPS mode, and baseline requirements.
 
-```bash
-ss -ltnp '( sport = :3131 )'
-```
+### Import Certificates from PKCS#12 (`.pfx`)
 
-## TLS and HTTPS Virtual Hosts
+A PFX can contain the private key, leaf certificate, intermediate certificates, and root CA. When exporting from Windows, **Include all certificates in the certification path if possible** can include the available chain.
 
-Use `mod_ssl` and the active RHEL system-wide cryptographic policy.
+For Apache HTTP Server 2.4, configure:
 
-### Import Certificates from a PKCS#12 (`.pfx`) File
-
-A `.pfx` file can contain the server private key, leaf certificate, intermediate CA certificate or certificates, and root CA certificate.
-
-When exporting a PFX from Windows, selecting **Include all certificates in the certification path if possible** can include the complete available chain. Inspect the extracted CA certificates before configuring Apache.
-
-For Apache HTTP Server 2.4, use:
-
-- A private-key file for `SSLCertificateKeyFile`
-- A combined certificate file for `SSLCertificateFile`
-  1. Leaf certificate first
-  2. Intermediate CA certificate or certificates next
-  3. Root CA certificate normally excluded
+1. Private key: `SSLCertificateKeyFile`
+2. Combined server certificate file: `SSLCertificateFile`
+   - Leaf first
+   - Intermediate CA certificates next
+   - Root CA normally excluded
 
 {: .warning }
-> Extracting with `-nodes` creates an unencrypted private key. Protect the key file with `root:root` ownership, mode `0600`, the policy-defined SELinux context, and approved storage and handling procedures.
-
-Create a restricted temporary working directory:
+> `-nodes` extracts an unencrypted private key. Protect it with `root:root`, mode `0600`, policy-defined SELinux context, and approved handling/storage procedures.
 
 ```bash
 umask 077
 mkdir -p /tmp/<server>-pfx
-```
 
-Extract the private key, leaf certificate, and CA certificates:
-
-```bash
-# Inspect PFX contents before extraction
+# Inspect before extraction
 openssl pkcs12 -in <certificate>.pfx -info -noout
 
-# Extract the unencrypted private key
+# Private key
 openssl pkcs12 \
   -in <certificate>.pfx \
   -nocerts \
   -nodes \
   -out /etc/pki/tls/private/<server>.key
 
-# Extract the leaf certificate associated with the private key
+# Leaf certificate
 openssl pkcs12 \
   -in <certificate>.pfx \
   -clcerts \
   -nokeys \
   -out /tmp/<server>-pfx/<server>-leaf.crt
 
-# Extract all parent CA certificates included in the PFX
-# This can include intermediate CA certificates and the root CA certificate.
+# Parent CA certificates; can include intermediates and root
 openssl pkcs12 \
   -in <certificate>.pfx \
   -cacerts \
   -nokeys \
   -out /tmp/<server>-pfx/<server>-ca-chain.pem
-```
 
-Inspect the leaf certificate:
-
-```bash
+# Inspect leaf
 openssl x509 \
   -in /tmp/<server>-pfx/<server>-leaf.crt \
   -noout \
@@ -405,7 +363,7 @@ openssl x509 \
   -dates
 ```
 
-Split the extracted CA chain into individual PEM files:
+Split the CA chain:
 
 ```bash
 mkdir -p /tmp/<server>-pfx/ca-certs
@@ -423,7 +381,7 @@ file { print > file }
 ' /tmp/<server>-pfx/<server>-ca-chain.pem
 ```
 
-Display the subject, issuer, and fingerprint for each CA certificate:
+Inspect CA certificates:
 
 ```bash
 for cert in /tmp/<server>-pfx/ca-certs/cert-*.pem; do
@@ -438,63 +396,46 @@ for cert in /tmp/<server>-pfx/ca-certs/cert-*.pem; do
 done
 ```
 
-Identify the root CA certificate.
-
-A root CA is commonly self-signed, meaning its `subject` and `issuer` are identical. Confirm the identified root CA against approved PKI documentation or the known root CA fingerprint.
-
-Move the identified root CA certificate out of the intermediate-chain directory:
+Identify the root CA. It is commonly self-signed, with identical subject and issuer; confirm against approved PKI documentation or known root fingerprint.
 
 ```bash
 mv /tmp/<server>-pfx/ca-certs/cert-<root-number>.pem \
   /tmp/<server>-pfx/<server>-root-ca.crt
 ```
 
-Create an intermediate-only chain file using the remaining CA certificates. Order certificates from the CA that issued the leaf certificate upward toward the root.
-
-Single intermediate CA example:
+Create the intermediate-only chain, ordered from the leaf issuer toward the root:
 
 ```bash
+# One intermediate
 cat \
   /tmp/<server>-pfx/ca-certs/cert-01.pem \
   > /tmp/<server>-pfx/<server>-intermediate-chain.pem
-```
 
-Multiple intermediate CA example:
-
-```bash
+# Multiple intermediates
 cat \
   /tmp/<server>-pfx/ca-certs/cert-01.pem \
   /tmp/<server>-pfx/ca-certs/cert-02.pem \
   > /tmp/<server>-pfx/<server>-intermediate-chain.pem
 ```
 
-Verify the leaf certificate against the intermediate chain and trusted root CA:
+Verify and create Apache full chain:
 
 ```bash
 openssl verify \
   -CAfile /tmp/<server>-pfx/<server>-root-ca.crt \
   -untrusted /tmp/<server>-pfx/<server>-intermediate-chain.pem \
   /tmp/<server>-pfx/<server>-leaf.crt
-```
 
-Expected result:
+# Expected:
+# /tmp/<server>-pfx/<server>-leaf.crt: OK
 
-```text
-/tmp/<server>-pfx/<server>-leaf.crt: OK
-```
-
-Create the Apache full-chain certificate file:
-
-```bash
 cat \
   /tmp/<server>-pfx/<server>-leaf.crt \
   /tmp/<server>-pfx/<server>-intermediate-chain.pem \
   > /etc/pki/tls/certs/<server>-fullchain.crt
 ```
 
-> **Note:** Do not normally append the root CA certificate. Apache presents the leaf certificate and intermediate CA certificates; clients validate the chain using their trusted root CA certificate store.
-
-Set ownership, permissions, and SELinux context:
+Do not normally append the root CA; Apache presents the leaf and intermediates while clients use their trusted root store.
 
 ```bash
 chown root:root /etc/pki/tls/private/<server>.key
@@ -506,15 +447,11 @@ chmod 0644 /etc/pki/tls/certs/<server>-fullchain.crt
 restorecon -v /etc/pki/tls/certs/<server>-fullchain.crt
 ```
 
-Reference the combined certificate file in the Apache virtual host:
-
 ```apache
 SSLEngine on
 SSLCertificateFile /etc/pki/tls/certs/<server>-fullchain.crt
 SSLCertificateKeyFile /etc/pki/tls/private/<server>.key
 ```
-
-Validate Apache and inspect the served certificate chain:
 
 ```bash
 httpd -t
@@ -524,102 +461,48 @@ openssl s_client \
   -connect <server-name>:443 \
   -servername <server-name> \
   -showcerts
-```
 
-Remove temporary extracted certificate files according to the approved handling process after validation:
-
-```bash
 rm -rf /tmp/<server>-pfx
 ```
 
-> **Note:** `SSLCACertificateFile` is not used to provide the server certificate chain. Use it only when Apache must validate client certificates for mutual TLS.
-
-```bash
-vi /etc/httpd/conf.d/site1-ssl.conf
-```
-
-Example:
-
-```apache
-<VirtualHost *:443>
-    ServerName site1.example.internal
-    ServerAlias site1
-    DocumentRoot /var/www/site1
-
-    <Directory /var/www/site1>
-        Require all granted
-        AllowOverride None
-        Options -Indexes +FollowSymLinks
-    </Directory>
-
-    SSLEngine on
-    SSLCipherSuite PROFILE=SYSTEM
-
-    # Leaf certificate followed by intermediate certificates, when required
-    SSLCertificateFile /etc/pki/tls/certs/site1.crt
-    SSLCertificateKeyFile /etc/pki/tls/private/site1.key
-
-    ErrorLog /var/log/httpd/site1-ssl-error.log
-    CustomLog /var/log/httpd/site1-ssl-access.log combined
-</VirtualHost>
-```
-
-Set private-key permissions:
-
-```bash
-chown root:root /etc/pki/tls/private/site1.key
-chmod 0600 /etc/pki/tls/private/site1.key
-restorecon -v /etc/pki/tls/private/site1.key
-```
-
-Validate and apply:
-
-```bash
-httpd -t
-systemctl restart httpd
-```
-
-> **Note:** Certificate Subject Alternative Names must include the configured `ServerName` and required `ServerAlias` values.
+> Remove temporary extracted content under the approved handling process after validation.
 >
-> Use `SSLCipherSuite PROFILE=SYSTEM` to align Apache with the active RHEL cryptographic policy. Do not hard-code ciphers or TLS protocol settings without validating the applicable RHEL version, FIPS mode, and organizational baseline.
+> `SSLCACertificateFile` does **not** provide the server chain; use it only when Apache validates client certificates for mutual TLS.
 
-### Check FIPS and Crypto Policy
+### FIPS and Crypto Policy
 
 ```bash
-# Check whether FIPS mode is enabled
 cat /proc/sys/crypto/fips_enabled
-
-# Display the active system crypto policy
 update-crypto-policies --show
 ```
 
-> **FIPS note:** On RHEL 10, FIPS mode must be enabled during installation. Setting only the `FIPS` crypto policy does not make a non-FIPS installation compliant.
+> **FIPS note:** RHEL 10 FIPS mode must be enabled during installation. Setting only the `FIPS` crypto policy does not make a non-FIPS installation compliant.
 
 ## Verify and Troubleshoot
 
 ```bash
-# Validate Apache syntax, virtual hosts, and loaded modules
+# Syntax, virtual hosts, and modules
 httpd -t
 httpd -S
 httpd -M
 
-# Check service state and logs
+# Service and logs
 systemctl status httpd
 journalctl -u httpd -b --no-pager -n 100
 
-# Check running processes and listening ports
+# Processes and listeners
 pgrep -a httpd
 ss -ltnp '( sport = :80 )'
 ss -ltnp '( sport = :443 )'
 
-# Check content ownership and SELinux context
+# Content labels and modes
 ls -ldZ /var/www/site1
 ls -lZ /var/www/site1/index.html
 
-# Test local HTTP
+# Local HTTP
 curl -I http://localhost
 
-# Inspect certificate metadata
+# Certificate file and active listener chain
 openssl x509 \
   -in /etc/pki/tls/certs/site1.crt \
   -noout \
@@ -627,7 +510,6 @@ openssl x509 \
   -issuer \
   -dates
 
-# Inspect the live TLS certificate chain
 openssl s_client \
   -connect localhost:443 \
   -servername site1.example.internal \
@@ -636,16 +518,14 @@ openssl s_client \
 
 ## Important Tips
 
-- Use `/etc/httpd/conf.d/` for local Apache configuration.
-- Use `ServerRoot` to understand relative Apache paths; prefer absolute paths for local content, logs, certificates, and keys.
-- Use `<VirtualHost>` for separate websites, `<Directory>` for file-system paths, and `<Location>` for URL paths.
-- Validate every Apache change with `httpd -t`.
-- Use `httpd -S` to verify virtual-host configuration and load order.
-- Keep static content root-owned and read-only to Apache.
-- Use `httpd_sys_content_t` for read-only content and `httpd_sys_rw_content_t` only for required writable paths.
-- Use `semanage fcontext` and `restorecon` for custom web-content paths.
+- Use `/etc/httpd/conf.d/` for locally managed configuration.
+- Use `ServerRoot` to interpret relative paths; prefer absolute local paths.
+- Use `<VirtualHost>` for sites, `<Directory>` for file-system paths, and `<Location>` for URL paths.
+- Validate every change with `httpd -t`; use `httpd -S` to inspect virtual-host load order.
+- Keep static content root-owned and read-only; use `httpd_sys_rw_content_t` only for required writable paths.
+- Use `semanage fcontext` plus `restorecon` for custom content paths.
 - Use `semanage port` and firewalld for nonstandard HTTP ports.
-- Test a new virtual host or TLS configuration before removing the prior working configuration.
+- Test virtual-host and TLS changes before removing a known-good configuration.
 
 ## References
 
