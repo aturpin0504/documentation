@@ -8,90 +8,109 @@ nav_order: 23
 
 # Alternatives Management
 
-Manage interchangeable command implementations with `alternatives`, including RHEL OpenJDK selection and Elastic Stack considerations.
+Manage interchangeable command implementations, RHEL OpenJDK selection, Elasticsearch Java configuration, and Kibana runtime considerations.
 
 > **Scope:** RHEL 8–10 systems using Bash.  
 > **Administrative workflow:** Run system-wide alternatives, package, and service changes from the root shell after `sudo -i`.  
-> **Content source:** Install packages from approved Satellite repositories. Do not assume direct internet access.  
-> **Application policy:** Validate application compatibility, approved Java versions, and maintenance requirements before changing system-wide command selections.
+> **Content source:** Install packages from approved Satellite repositories. Do not assume direct internet access.
 
 ## Overview
 
-The `alternatives` system manages symbolic-link groups for commands with multiple installed implementations.
+`alternatives` manages a generic command name through centrally managed symbolic links.
 
 ```text
-/usr/bin/java → /etc/alternatives/java → selected Java implementation
+/usr/bin/<command> → /etc/alternatives/<command> → selected implementation
 ```
 
-An alternatives group can include:
+Use it when multiple implementations provide the same generic command, such as `java`, `vi`, or a locally managed application command.
 
-- A **master link**, such as `/usr/bin/java`.
-- One or more implementation targets.
-- Optional **slave links** that change with the selected master.
-- A selection mode:
-  - **Auto mode:** Selects the highest-priority registered alternative.
-  - **Manual mode:** Retains the administrator-selected alternative until changed or removed.
+> **Note:** Do not manually replace alternatives-managed links. Use `alternatives` or the owning RPM package.
 
-> **Important:** Alternatives affects command resolution through managed links. It does not automatically change application-specific runtime settings, service environments, application containers, or bundled runtimes.
-
-## Inspect Alternatives
+## Inspect and Select Alternatives
 
 ```bash
-# List alternative groups
-alternatives --get-selections
+# List registered alternatives
+alternatives --list
 
-# Display one group's mode, links, targets, and priority
+# Display one group's links, targets, priority, and selection mode
 alternatives --display java
 
-# Interactively select a target
+# Interactively select an implementation
 alternatives --config java
 
-# Show the selected command path
+# Select a specific implementation noninteractively
+alternatives --set java <target-path>
+
+# Return a group to automatic priority-based selection
+alternatives --auto java
+
+# Confirm the resolved command path
 command -v java
 readlink -f "$(command -v java)"
-
-# Confirm active Java runtime
-java -version
 ```
 
-| Command | Purpose |
+| Mode | Behavior |
 |---|---|
-| `alternatives --get-selections` | List registered groups, selected targets, and mode. |
-| `alternatives --display <name>` | Show master/slave links, available targets, priority, and mode. |
-| `alternatives --config <name>` | Interactively choose a target. |
-| `alternatives --set <name> <path>` | Select a target noninteractively. |
-| `alternatives --auto <name>` | Return a group to automatic selection. |
-| `alternatives --remove <name> <path>` | Remove one registered alternative. |
-| `alternatives --remove-all <name>` | Remove an entire alternatives group. |
-| `alternatives --install` | Create a custom alternatives group. |
+| Automatic | Uses the highest-priority registered implementation. |
+| Manual | Retains the administrator-selected implementation until changed or removed. |
 
-> **Caution:** Do not manually replace links managed by `alternatives`, such as `/usr/bin/java` or `/etc/alternatives/java`. Use `alternatives` commands or the owning RPM package.
+> **Caution:** Alternatives changes the managed command link; it does not automatically change application-specific runtime paths, service environments, bundled runtimes, or `JAVA_HOME`.
+
+## Create and Remove Custom Alternatives
+
+Create custom alternatives only when your organization owns the generic link and all target implementations. Do not create alternatives for RPM-owned commands unless an approved package procedure requires it.
+
+```bash
+# Register two locally managed versions
+alternatives --install \
+  /usr/local/bin/mytool \
+  mytool \
+  /opt/mytool-legacy/bin/mytool \
+  10
+
+alternatives --install \
+  /usr/local/bin/mytool \
+  mytool \
+  /opt/mytool-current/bin/mytool \
+  99
+
+# Inspect or select a version
+alternatives --display mytool
+alternatives --config mytool
+alternatives --set mytool /opt/mytool-legacy/bin/mytool
+
+# Return to automatic selection
+alternatives --auto mytool
+
+# Remove one target or the entire group
+alternatives --remove mytool /opt/mytool-legacy/bin/mytool
+alternatives --remove-all mytool
+```
+
+> **Recommendation:** Use `/usr/local/bin` for locally managed generic links. Package-managed software should manage its own alternatives entries.
 
 ## Java Alternatives
 
-Multiple RHEL OpenJDK versions can coexist. Use `alternatives` to select the system-wide command-line Java implementation.
-
-### Inspect Installed Java Content
+Multiple RHEL OpenJDK major versions can coexist. Java RPM packages register available implementations with `alternatives`.
 
 ```bash
-# Identify available and installed OpenJDK packages
+# Inspect available and installed OpenJDK packages
 dnf list --available 'java-*-openjdk*'
 dnf list --installed 'java-*-openjdk*'
 
-# Inspect registered Java alternatives
+# Inspect and select command-line Java
 alternatives --display java
 alternatives --config java
 
-# Confirm current selection
+# Confirm selected Java
 java -version
-command -v java
 readlink -f "$(command -v java)"
 ```
 
-Install an approved Java runtime or development kit when needed:
+Install an approved JDK when needed:
 
 ```bash
-# Examples; use the approved major version
+# Examples; confirm availability and approved major version first
 dnf install -y java-17-openjdk
 dnf install -y java-21-openjdk
 
@@ -100,21 +119,25 @@ dnf install -y java-17-openjdk-devel
 dnf install -y java-21-openjdk-devel
 ```
 
-> Package availability varies by RHEL release and enabled repositories. Confirm the approved package name and available major version on the host before installation.
+### Automatic Versus Manual Java Selection
 
-### Select Java Interactively
+- Installing OpenJDK registers the implementation with the Java alternatives group.
+- In **automatic** mode, the highest-priority registered implementation is selected.
+- In **manual** mode, the selected Java implementation remains active when another major version is installed.
+- RPM updates normally maintain the selected major-version implementation and its underlying versioned target.
+- Changing the global Java alternative can affect scripts, build tools, and applications that use `/usr/bin/java`.
+
+Return to automatic selection:
 
 ```bash
-alternatives --config java
+alternatives --auto java
+alternatives --display java
 java -version
 ```
 
-### Select Java Noninteractively
-
-Use the installed package family to locate the registered alternative, then set it.
+Select Java 17 noninteractively:
 
 ```bash
-# Example: select RHEL OpenJDK 17
 PKG_NAME=java-17-openjdk
 
 JAVA_TO_SELECT=$(
@@ -130,109 +153,49 @@ test -n "${JAVA_TO_SELECT}" || {
 
 alternatives --set java "${JAVA_TO_SELECT}"
 java -version
-readlink -f "$(command -v java)"
 ```
-
-Return to automatic selection:
-
-```bash
-alternatives --auto java
-alternatives --display java
-java -version
-```
-
-> **Caution:** System-wide Java selection can affect scripts, administrator sessions, build tools, and applications that use `/usr/bin/java` or inherit `JAVA_HOME`. Identify dependencies before changing the global selection.
 
 ## `JAVA_HOME`
 
-`JAVA_HOME` identifies a Java installation directory. It is separate from the command selected by `alternatives`.
+`JAVA_HOME` is an application or shell environment variable; it is separate from the system-wide Java command selected by `alternatives`.
 
 ```bash
-# Example stable RHEL major-version Java path
+# Example stable RHEL Java-major path
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 
-# Validate the Java executable and resolved target
+# Validate the path and resolved Java executable
 test -x "${JAVA_HOME}/bin/java" && \
   readlink -f "${JAVA_HOME}/bin/java"
 
-# Test a one-command environment override
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk \
-  "${JAVA_HOME}/bin/java" -version
+"${JAVA_HOME}/bin/java" -version
 ```
 
-RHEL OpenJDK packages commonly provide stable major-version paths, such as:
+Stable major-version paths commonly include:
 
 ```text
 /usr/lib/jvm/java-17-openjdk
 /usr/lib/jvm/java-21-openjdk
 ```
 
-These paths can track package updates within the selected Java major version without requiring an application configuration change for each RPM version update.
-
-> **Recommendation:** For applications requiring a specific Java major version, configure their application-specific Java path rather than relying on the global `alternatives` selection.
-
-## Custom Alternatives
-
-Create a custom alternatives group only when your organization owns the master link, targets, and lifecycle of all implementations.
-
-```bash
-# Register two application versions with priorities
-alternatives --install \
-  /usr/local/bin/mytool \
-  mytool \
-  /opt/mytool-1/bin/mytool \
-  10
-
-alternatives --install \
-  /usr/local/bin/mytool \
-  mytool \
-  /opt/mytool-2/bin/mytool \
-  20
-
-# Inspect or select
-alternatives --display mytool
-alternatives --config mytool
-alternatives --set mytool /opt/mytool-1/bin/mytool
-
-# Return to automatic highest-priority selection
-alternatives --auto mytool
-
-# Remove a registered target or complete group
-alternatives --remove mytool /opt/mytool-1/bin/mytool
-alternatives --remove-all mytool
-```
-
-Use slave links when related commands must change together:
-
-```bash
-alternatives --install \
-  /usr/local/bin/mytool \
-  mytool \
-  /opt/mytool-2/bin/mytool \
-  20 \
-  --slave /usr/local/bin/mytool-admin mytool-admin \
-  /opt/mytool-2/bin/mytool-admin
-```
-
-> **Caution:** Do not create custom alternatives for RPM-owned commands, `/usr/bin` system commands, or application-managed runtimes unless the package or approved procedure specifically requires it. Use `/usr/local/bin` for locally managed command links.
+> **Recommendation:** When an application requires a specific Java major version, configure its application-specific Java path instead of relying on the global `/usr/bin/java` alternative.
 
 ## Elasticsearch and Java Alternatives
 
-Elasticsearch includes a bundled OpenJDK, which Elastic recommends by default. If an approved requirement requires Elasticsearch to use the RHEL-managed JDK, set `ES_JAVA_HOME` to a stable approved Java-major path.
+Elasticsearch includes a bundled JDK, which is the default and recommended Elastic runtime. If an approved requirement requires the RHEL-managed JDK, set `ES_JAVA_HOME` to a stable approved Java-major path.
 
-Do **not** derive `ES_JAVA_HOME` from the global `/usr/bin/java` alternatives selection. Doing so can change Elasticsearch's Java major version unexpectedly when an administrator changes system-wide Java.
+Do **not** dynamically derive `ES_JAVA_HOME` from the global Java alternatives selection. A global `/usr/bin/java` change could otherwise alter Elasticsearch's runtime major version unexpectedly.
 
-### Validate the Approved JDK
+### Validate the Approved RHEL JDK
 
 ```bash
-# Example: RHEL OpenJDK 17
+# Java 17 example
 test -x /usr/lib/jvm/java-17-openjdk/bin/java && \
   readlink -f /usr/lib/jvm/java-17-openjdk/bin/java
 
 /usr/lib/jvm/java-17-openjdk/bin/java -version
 ```
 
-For an approved Java 21 deployment:
+For Java 21:
 
 ```bash
 test -x /usr/lib/jvm/java-21-openjdk/bin/java && \
@@ -243,7 +206,7 @@ test -x /usr/lib/jvm/java-21-openjdk/bin/java && \
 
 ### Configure `ES_JAVA_HOME`
 
-For RPM installations, configure environment settings in:
+For an Elasticsearch RPM installation, configure:
 
 ```text
 /etc/sysconfig/elasticsearch
@@ -253,123 +216,96 @@ For RPM installations, configure environment settings in:
 vi /etc/sysconfig/elasticsearch
 ```
 
-Example for Java 17:
+Example Java 17 configuration:
 
 ```bash
 ES_JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 ```
 
-Example for Java 21:
+Example Java 21 configuration:
 
 ```bash
 ES_JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 ```
 
-Validate configuration and restart only during approved maintenance:
+Validate and restart during approved maintenance:
 
 ```bash
 grep -E '^[[:space:]]*ES_JAVA_HOME=' /etc/sysconfig/elasticsearch
 
 systemctl restart elasticsearch
 systemctl status elasticsearch --no-pager
-
 journalctl -u elasticsearch -b --no-pager -n 100
 ```
 
-> **Elasticsearch Java guidance:**
+> **Elasticsearch guidance:**
 >
-> - Leave `ES_JAVA_HOME` unset to use Elasticsearch's bundled JDK when no requirement exists to use the RHEL JDK.
-> - Use an approved supported Java LTS version when configuring `ES_JAVA_HOME`.
-> - Pin `ES_JAVA_HOME` to the approved major-version path, such as `/usr/lib/jvm/java-17-openjdk`, rather than a fully versioned RPM directory.
-> - Restart Elasticsearch after JDK package updates; a running JVM does not adopt an updated JDK automatically.
-> - For multi-node clusters, use the approved rolling-maintenance procedure. Do not restart all nodes simultaneously.
-> - Confirm Elastic Stack and plugin compatibility before changing Java versions.
+> - Leave `ES_JAVA_HOME` unset to use the bundled JDK when no requirement exists to use the RHEL JDK.
+> - Use a supported, approved Java LTS release when overriding the bundled JDK.
+> - Use stable major-version paths, not fully versioned RPM directories.
+> - Restart Elasticsearch after JDK updates; a running JVM does not adopt an updated JDK.
+> - Use approved rolling maintenance for multi-node clusters; do not restart all nodes simultaneously.
+> - Confirm Elasticsearch release, plugins, and application compatibility before changing Java versions.
 
-### Elasticsearch Verification
+## Kibana
 
-```bash
-# Confirm service state and recent startup logs
-systemctl status elasticsearch --no-pager
-journalctl -u elasticsearch -b --no-pager -n 100
-
-# Review configured runtime override
-grep -E '^[[:space:]]*ES_JAVA_HOME=' /etc/sysconfig/elasticsearch
-
-# Inspect running Elasticsearch process details
-pgrep -a -f 'org.elasticsearch.bootstrap.Elasticsearch'
-
-# Confirm configured Java binary exists
-test -x "${ES_JAVA_HOME}/bin/java"
-```
-
-> **Note:** A shell's `JAVA_HOME` and global Java `alternatives` selection do not prove which JDK the Elasticsearch service uses. Verify `/etc/sysconfig/elasticsearch`, service logs, and the approved application-maintenance record.
-
-## Kibana and Alternatives
-
-Kibana does not use Java and has no `ES_JAVA_HOME` equivalent. Kibana runs on Node.js, and supported Kibana packages include the required Node.js runtime.
+Kibana does **not** use Java and has no `ES_JAVA_HOME` equivalent. It runs on Node.js, and the supported Kibana package includes its required Node.js runtime.
 
 For standard Kibana RPM deployments:
 
-- Do **not** set `JAVA_HOME` or `ES_JAVA_HOME` for Kibana.
-- Do **not** manage Kibana's Node.js runtime through RHEL `alternatives`.
-- Do **not** substitute a separately maintained system Node.js runtime for the package-provided runtime.
-- Keep Kibana at the compatible Elastic Stack version used by Elasticsearch.
+- Do not set `JAVA_HOME` or `ES_JAVA_HOME` for Kibana.
+- Do not manage Kibana's Node.js runtime through RHEL `alternatives`.
+- Do not replace Kibana's package-provided Node.js runtime with a separately maintained system Node.js installation.
+- Keep Kibana and Elasticsearch at compatible Elastic Stack versions.
 
 ```bash
-# Kibana service status and logs
 systemctl status kibana --no-pager
 journalctl -u kibana -b --no-pager -n 100
 
-# Inspect installed package version
 rpm -q kibana
-
-# Confirm Elasticsearch package version on a colocated node, when applicable
 rpm -q elasticsearch
 ```
-
-> **Version alignment:** Use the same Elastic Stack version across Elasticsearch and Kibana unless following a documented temporary upgrade sequence.
 
 ## Troubleshooting
 
 ```bash
-# Inspect alternatives state
+# Alternatives and active Java
 alternatives --get-selections
 alternatives --display java
 alternatives --config java
 
-# Validate active Java command
 command -v java
 readlink -f "$(command -v java)"
 java -version
 
-# Locate Java homes
+# Available Java homes
 ls -ld /usr/lib/jvm/java-*-openjdk*
 find /usr/lib/jvm -maxdepth 3 -type f -name java -print
 
-# Verify Elasticsearch JDK configuration
+# Elasticsearch configuration and logs
 grep -E '^[[:space:]]*ES_JAVA_HOME=' /etc/sysconfig/elasticsearch
 systemctl status elasticsearch --no-pager
 journalctl -u elasticsearch -b --no-pager -n 100
 
-# Verify Kibana service
+# Kibana service and logs
 systemctl status kibana --no-pager
 journalctl -u kibana -b --no-pager -n 100
 ```
 
 ## Important Tips
 
-- Use `alternatives` only for managed command-link selection; it does not automatically configure application runtimes.
-- Do not manually overwrite alternatives-managed symbolic links.
-- Confirm installed targets with `alternatives --display <name>` before using `--set`.
-- Use application-specific runtime paths when an application must remain on a specific Java major version.
-- Prefer Elasticsearch's bundled JDK unless an approved requirement calls for the RHEL-managed JDK.
-- When using the RHEL JDK for Elasticsearch, set `ES_JAVA_HOME` to a stable major-version path and restart Elasticsearch after JDK updates.
-- Do not tie Elasticsearch's Java runtime to the global `java` alternatives selection.
-- Kibana requires neither Java nor `ES_JAVA_HOME`; do not manage its bundled Node.js runtime through alternatives.
-- Test Java, Elasticsearch, and Kibana changes during approved maintenance and retain a known-good configuration for rollback.
+- Use `alternatives` for managed generic command links; do not modify managed symlinks manually.
+- Package installation registers Java alternatives, but manual selection can prevent a newly installed Java major version from becoming active.
+- Use application-specific Java paths when an application must remain on a specific Java major version.
+- Prefer Elasticsearch's bundled JDK unless an approved requirement calls for the RHEL JDK.
+- When using RHEL Java for Elasticsearch, set `ES_JAVA_HOME` to a stable major-version path and restart Elasticsearch after JDK updates.
+- Do not connect Elasticsearch's Java runtime to the global `java` alternatives choice.
+- Kibana does not use Java; do not manage its bundled Node.js runtime through alternatives.
+- Test alternatives, Java, Elasticsearch, and Kibana changes during approved maintenance and retain a known-good rollback path.
 
 ## References
 
+- [Red Hat: Introduction to the alternatives command in Linux](https://www.redhat.com/en/blog/alternatives-command)
 - [Red Hat build of OpenJDK 17: Configuring OpenJDK on RHEL](https://docs.redhat.com/en/documentation/red_hat_build_of_openjdk/17/html-single/configuring_red_hat_build_of_openjdk_17_on_rhel/index)
 - [Red Hat build of OpenJDK 17: Installing OpenJDK on RHEL](https://docs.redhat.com/en/documentation/red_hat_build_of_openjdk/17/html/installing_and_using_red_hat_build_of_openjdk_17_on_rhel/installing-openjdk-on-rhel_openjdk)
 - [Elastic: Install Elasticsearch](https://www.elastic.co/guide/en/elasticsearch/current/install-elasticsearch.html)
