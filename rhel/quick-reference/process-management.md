@@ -8,107 +8,80 @@ nav_order: 6
 
 # Process Management and Performance Monitoring
 
-Process inspection, service management, resource monitoring, process signals, and priority management for RHEL.
+Process inspection, systemd services, resource monitoring, signals, and priority management for RHEL.
 
-> **Scope:** RHEL 8–10 systems using Bash.
->
-> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless otherwise noted, commands that modify system state are intended to run from the resulting root shell.
->
-> **Content source:** Managed systems use approved repositories and content views provided through Satellite. Do not assume direct internet access from managed hosts.
+> **Scope:** RHEL 8–10 systems using Bash.  
+> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless noted otherwise, state-changing commands run from the resulting root shell.  
+> **Content source:** Managed systems use approved repositories synchronized through Satellite or another approved internal source. Do not assume direct internet access.
 
-## Process Types
+## Process Types and Shell Jobs
 
-- **Shell jobs:** Interactive commands started from a terminal session.
+- **Shell jobs:** Interactive commands started from the current terminal.
 - **Daemons:** Background services managed by systemd, such as `httpd`, `sshd`, and `chronyd`.
-- **Kernel threads:** Kernel-managed tasks, commonly shown with bracketed names such as `[kthreadd]`. Do not attempt to terminate them directly.
-- **Zombie processes:** Processes that have exited but whose parent has not collected their exit status.
-
-## Shell Jobs
+- **Kernel threads:** Kernel-managed tasks, commonly bracketed, such as `[kthreadd]`; do not terminate them directly.
+- **Zombie processes:** Exited processes whose parent has not collected their exit status.
 
 | Task | Command |
 |---|---|
-| List jobs started from the current shell | `jobs` |
-| Run a command in the background | `command &` |
-| Resume the most recent stopped job in the background | `bg` |
-| Bring the most recent background or stopped job to the foreground | `fg` |
-| Bring a specific job to the foreground | `fg %<job-number>` |
-| Resume a specific stopped job in the background | `bg %<job-number>` |
-| Start a command that continues after logout | `nohup command > command.log 2>&1 &` |
-
-Example:
+| List current-shell jobs | `jobs` |
+| Run in the background | `command &` |
+| Resume most recent stopped job in background | `bg` |
+| Foreground most recent job | `fg` |
+| Foreground or background a specific job | `fg %<job-number>` / `bg %<job-number>` |
+| Continue after logout | `nohup command > command.log 2>&1 &` |
 
 ```bash
-# Start a long-running command in the background
 long-running-command > command.log 2>&1 &
-
-# List jobs in the current shell
 jobs -l
-
-# Return job 1 to the foreground
 fg %1
 ```
 
-> **Note:** Shell jobs belong to the current shell session. Use `tmux` for long-running administrative tasks that must remain available after an SSH disconnect.
+> **Note:** Shell jobs belong to the current shell. Use `tmux` for long-running administrative work that must remain accessible after an SSH disconnect.
 
 ## Viewing Processes
 
 ```bash
-# Show processes for the current user and terminal
+# Current user and terminal
 ps
 
-# Show all processes with CPU and memory usage
+# All processes
 ps aux
-
-# Show all processes with parent process IDs
 ps -ef
-
-# Show process hierarchy in tree format
 ps -ef --forest
 
-# Show selected process fields, sorted by CPU use
+# Selected fields, sorted by CPU
 ps -eo pid,ppid,user,stat,%cpu,%mem,etime,comm --sort=-%cpu
 
-# Find process IDs by name
+# Find and preview processes
 pgrep dd
-
-# Show PID and process name for all processes
 ps -eo pid,comm
-
-# Preview pgrep matches
 pgrep -l httpd
 pgrep -lx dd
 pgrep -af "app.py"
 ```
 
-> Prefer `pgrep` over <code>ps aux &#124; grep &lt;process-name&gt;</code> when possible. The `grep` command can appear in its own search results.
+> Prefer `pgrep` to <code>ps aux &#124; grep &lt;process-name&gt;</code>; `grep` can match itself.
 
-### `ps aux` vs. `ps -ef`
-
-| Command | Style | Useful Information |
+| Command | Style | Useful information |
 |---|---|---|
-| `ps aux` | BSD | Process state, `%CPU`, `%MEM`, virtual memory size (`VSZ`), resident memory (`RSS`), and full command line. |
-| `ps -ef` | POSIX | Parent process ID (`PPID`), process start time, and full command line. |
-| `ps -eo <fields>` | Custom | Select only the fields needed for the investigation. |
+| `ps aux` | BSD | State, `%CPU`, `%MEM`, virtual size (`VSZ`), resident memory (`RSS`), full command line. |
+| `ps -ef` | POSIX | Parent PID (`PPID`), start time, full command line. |
+| `ps -eo <fields>` | Custom | Only requested investigation fields. |
 
-### `pgrep` and `pkill` Matching Options
+### `pgrep` and `pkill`
 
 | Option | Purpose |
 |---|---|
-| `-l` | List PID and process name (`comm`) |
-| `-x` | Match the exact process name only |
-| `-f` | Match against the full command line instead of `comm` |
-| `-a` | Print the full command line; commonly combined as `-af` |
-| `-u <user>` | Match processes owned by a specified user |
-| `-P <ppid>` | Match child processes of a specified parent process |
+| `-l` | PID and process name (`comm`) |
+| `-x` | Exact process-name match |
+| `-f` | Match full command line rather than `comm` |
+| `-a` | Print full command line; commonly `-af` |
+| `-u <user>` | Match process owner |
+| `-P <ppid>` | Match child processes of a parent PID |
 
-{: .note }
-> `pgrep` and `pkill` perform substring matching on the process name by default. For example, `pgrep dd` can also match processes such as `sshd` and `httpd`.
->
-> Preview matches with `pgrep -l`, `pgrep -lx`, or `pgrep -af` before running `pkill`.
+> **Note:** `pgrep` and `pkill` perform substring process-name matching by default. For example, `pgrep dd` can match `sshd` and `httpd`. Preview with `pgrep -l`, `pgrep -lx`, or `pgrep -af` before `pkill`.
 
 ## Process States
-
-Use an explicit `state` or `stat` field to inspect process state:
 
 ```bash
 ps -eo pid,ppid,user,state,stat,comm
@@ -116,362 +89,230 @@ ps -eo pid,ppid,user,state,stat,comm
 
 | State | Code | Meaning |
 |---|---|---|
-| Running or runnable | `R` | Running or waiting for CPU time. |
+| Running/runnable | `R` | Running or waiting for CPU. |
 | Interruptible sleep | `S` | Waiting for an event. |
 | Uninterruptible sleep | `D` | Usually waiting for I/O. |
-| Stopped | `T` | Stopped, often with `Ctrl-z` or a signal. |
-| Zombie | `Z` | Process has exited but has not yet been reaped by its parent. |
+| Stopped | `T` | Stopped, often by `Ctrl-z` or a signal. |
+| Zombie | `Z` | Exited but not reaped by parent. |
 | Idle kernel thread | `I` | Idle kernel thread. |
 
-View process states in:
+View state in `ps aux` (`STAT`), an explicit `state` or `stat` field, or `top`.
 
-- The `STAT` column of `ps aux`
-- An explicit `state` or `stat` column, such as `ps -eo pid,state,stat,comm`
-- The process list in `top`
-
-The `STAT` field can include modifiers:
-
-| Modifier | Meaning |
+| `STAT` modifier | Meaning |
 |---|---|
-| `<` | High-priority process |
-| `N` | Low-priority process |
+| `<` / `N` | High / low priority |
 | `s` | Session leader |
-| `l` | Multi-threaded process |
-| `+` | Process is in the foreground process group |
+| `l` | Multithreaded process |
+| `+` | Foreground process group |
 
-## Managing systemd Services
+## systemd Services
 
-For daemons managed by systemd, use `systemctl` instead of `kill`, `pkill`, or `killall` whenever possible.
+Use `systemctl`, rather than `kill`, `pkill`, or `killall`, for systemd-managed daemons whenever possible.
 
 | Task | Command |
 |---|---|
-| Show service status | `systemctl status <service>` |
-| Start a service | `systemctl start <service>` |
-| Stop a service gracefully | `systemctl stop <service>` |
-| Restart a service | `systemctl restart <service>` |
-| Reload service configuration, if supported | `systemctl reload <service>` |
-| Enable a service at boot | `systemctl enable <service>` |
-| Disable a service at boot | `systemctl disable <service>` |
-| View current service logs | `journalctl -u <service> -b` |
-| Follow service logs | `journalctl -u <service> -f` |
-
-Example:
+| Status, start, stop, restart, or reload | `systemctl status <service>`; `systemctl start <service>`; `systemctl stop <service>`; `systemctl restart <service>`; `systemctl reload <service>` |
+| Enable or disable at boot | `systemctl enable <service>`; `systemctl disable <service>` |
+| View or follow current-boot logs | `journalctl -u <service> -b`; `journalctl -u <service> -f` |
 
 ```bash
 systemctl status httpd
 journalctl -u httpd -b --no-pager -n 100
 ```
 
-> **Caution:** `systemctl restart <service>` can interrupt dependent workloads. Prefer `reload` when the service supports it and a configuration-only change does not require a full restart.
+> **Caution:** `systemctl restart <service>` can interrupt dependent workloads. Prefer `reload` when supported and when a configuration-only change does not require restart.
 
-## Process Signals and Terminating Processes
+## Signals and Process Termination
 
 | Signal | Number | Purpose |
 |---|---:|---|
-| `SIGHUP` | 1 | Traditionally requests a configuration reload or terminal-hangup handling. Actual behavior is application-specific. |
-| `SIGINT` | 2 | Interrupt signal, commonly generated with `Ctrl-c`. |
-| `SIGKILL` | 9 | Force-stops a process; cannot be ignored or handled by the process. |
-| `SIGTERM` | 15 | Requests a graceful stop; default signal sent by `kill` and `pkill`. |
+| `SIGHUP` | 1 | Traditionally requests configuration reload or terminal-hangup handling; application behavior varies. |
+| `SIGINT` | 2 | Interrupt; commonly `Ctrl-c`. |
+| `SIGKILL` | 9 | Force-stop; cannot be handled or ignored. |
+| `SIGTERM` | 15 | Graceful-stop request; default for `kill` and `pkill`. |
 
 ```bash
-# Send SIGTERM to one process
+# Signals to one PID
 kill 1234
 kill -15 1234
-
-# Send SIGHUP to one process
 kill -1 1234
-
-# List all supported signals
 kill -l
 
-# Preview processes with an exact name
+# Exact-name process actions
 pgrep -lx dd
-
-# Send SIGTERM to processes with an exact name
 pkill -x dd
-
-# Send SIGKILL to processes with an exact name
 pkill -9 -x dd
 
-# Preview processes owned by a user
+# User-owned processes
 pgrep -a -u <username>
-
-# Send SIGTERM to all processes owned by a user
 pkill -u <username>
 ```
 
 {: .warning }
-> `kill -9` sends `SIGKILL`, which can cause data loss and does not allow the process to close files, flush data, remove temporary files, or perform cleanup actions.
->
-> Always try a service-specific stop command, `kill`, or `kill -15` before using `SIGKILL`.
+> `kill -9` sends `SIGKILL`. It can cause data loss and prevents file closing, data flushing, temporary-file removal, and other cleanup. Try service-specific stop commands, `kill`, or `kill -15` first.
 
 {: .warning }
-> `pkill -u <username>` can terminate all processes owned by the specified user, including active SSH sessions, shells, and service processes. Preview matches with `pgrep -a -u <username>` before running it.
+> `pkill -u <username>` can terminate all processes owned by that user, including SSH sessions, shells, and services. Always preview with `pgrep -a -u <username>`.
 
-### `killall` Considerations
+### `killall`
 
 ```bash
-# Preview exact process-name matches before using killall
 pgrep -lx dd
-
-# Send SIGTERM to processes named dd
 killall dd
-
-# Prompt before sending signals
 killall -i dd
-
-# Require exact matching for long process names
 killall -e <process-name>
 ```
 
-> **Caution:** Prefer `pkill -x <process-name>` after previewing with `pgrep -lx <process-name>`. `killall` can be less predictable for long process names or similarly named processes.
+> **Caution:** Prefer `pkill -x <process-name>` after previewing with `pgrep -lx <process-name>`. `killall` can be less predictable with long or similarly named process names.
 
-## `top`: Interactive Process Monitor
+## `top`
 
 ```bash
 top
 ```
 
-`top` provides a real-time view of processes, CPU activity, memory use, load average, and system uptime.
-
-### Common `top` Keys
+`top` shows real-time process activity, CPU, memory, load average, and uptime.
 
 | Key | Action |
 |---|---|
-| `k` | Send a signal to a process |
-| `r` | Renice a process |
-| `M` | Sort by memory usage |
-| `P` | Sort by CPU usage |
-| `1` | Toggle individual logical CPU statistics |
-| `H` | Toggle individual threads |
-| `m` | Cycle memory-summary display modes |
-| `f` | Select or remove displayed fields |
-| `h` | Show help |
-| `q` | Quit |
+| `k` / `r` | Send a signal / renice a process |
+| `M` / `P` | Sort by memory / CPU |
+| `1` / `H` | Toggle logical CPUs / individual threads |
+| `m` | Cycle memory-summary display |
+| `f` | Select or remove fields |
+| `h` / `q` | Help / quit |
 
 ## Memory Monitoring
 
-Use memory commands to determine installed RAM, currently available memory, swap use, and the processes consuming the most resident memory.
-
 ```bash
-# Show total, used, available, and swap memory in human-readable units
+# Memory and swap
 free -h
-
-# Refresh memory statistics every second
 free -h -s 1
-
-# Display detailed kernel memory statistics
 cat /proc/meminfo
-
-# Display selected memory and swap values
 grep -E 'MemTotal|MemAvailable|SwapTotal|SwapFree' /proc/meminfo
 
-# Display memory, paging, I/O, and CPU statistics every second
+# Memory, paging, I/O, and CPU
 vmstat 1
-
-# Display current interval statistics only
 vmstat 1 10
-
-# Omit the first since-boot vmstat report
 vmstat -y 1
 
-# Show processes using the most resident memory
+# Largest resident and virtual memory consumers
 ps -eo pid,user,comm,%mem,rss --sort=-rss | head -n 11
-
-# Show processes using the most virtual memory
 ps -eo pid,user,comm,vsz,rss --sort=-vsz | head -n 11
 ```
 
-> **Note:** The first `vmstat` report shows averages since the last reboot. Additional reports show measurements for each sampling interval. Use `vmstat -y 1` when only current interval data is needed.
-
-### Memory Fields
+> **Note:** The first `vmstat` line shows averages since boot; later lines show interval measurements. Use `vmstat -y 1` to omit the since-boot report.
 
 | Field | Meaning |
 |---|---|
-| `MemTotal` | Total installed physical memory. |
-| `MemAvailable` | Estimated memory available for new workloads without significant swapping. |
-| `SwapTotal` | Total configured swap space. |
-| `SwapFree` | Unused swap space. |
+| `MemTotal` / `MemAvailable` | Installed physical memory / estimated memory available for workloads without significant swapping. |
+| `SwapTotal` / `SwapFree` | Configured / unused swap. |
 | `%MEM` | Percentage of physical memory used by a process. |
-| `RSS` or `RES` | Resident Set Size: physical memory currently used by a process. Shared pages can appear in multiple processes' RSS values. |
-| `VSZ` or `VIRT` | Total virtual address space assigned to a process; not the same as physical memory consumption. |
+| `RSS` or `RES` | Resident Set Size: physical RAM used by a process; shared pages can appear in multiple processes' RSS. |
+| `VSZ` or `VIRT` | Virtual address space; not equivalent to physical memory use. |
 
-{: .note }
-> **Resident versus virtual memory:** `RSS` is the portion of a process's memory currently resident in physical RAM. `VSZ` is the process's total virtual address space, which can include allocated-but-unused memory, mapped files, shared libraries, and swapped memory.
+> **Interpretation:** `RSS` is physical memory resident in RAM; `VSZ` includes allocated-but-unused memory, mapped files, shared libraries, and swapped memory. Large `VSZ` does not necessarily mean equivalent RAM consumption.
 >
-> A large `VSZ` value does not necessarily mean the process consumes that amount of physical RAM.
+> Low free memory alone is not necessarily a problem because Linux uses idle RAM for cache. Assess `MemAvailable`, swap activity, sustained paging, I/O wait, and application behavior.
 
-{: .note }
-> **Interpretation:** Low `free` memory alone is not necessarily a problem. Linux uses otherwise idle RAM for filesystem cache. Focus on `available` memory, swap activity, sustained paging, I/O wait, and application behavior when evaluating memory pressure.
+In `top`, use `M` for memory sorting, `m` for memory-summary modes, `f` for fields, and `q` to quit.
 
-### Memory Usage in `top`
-
-| Key | Action |
-|---|---|
-| `M` | Sort processes by memory usage. |
-| `m` | Cycle memory-summary display modes. |
-| `f` | Select or remove displayed fields. |
-| `q` | Quit. |
-
-## Load Average
+## Load Average and CPU Monitoring
 
 ```bash
-# Show logged-in users, uptime, and load average
+# Load, users, processes, and CPU topology
 uptime
-
-# Show logged-in users, uptime, load average, and active processes
 w -u
-
-# Show the number of processing units available to the current environment
 nproc
-
-# Show detailed CPU architecture and topology information
-lscpu
-```
-
-> **Note:** Because administrators work through `sudo -i`, use `w -u`. The `-u` option ignores the current username while `w` identifies terminal processes and CPU times, which provides more useful output after switching users.
-
-Load average represents the average number of processes in runnable (`R`) or uninterruptible (`D`) state over the previous 1, 5, and 15 minutes.
-
-As a general rule, sustained load significantly higher than the number of processing units available to the workload can indicate CPU contention, I/O waits, or another system bottleneck.
-
-For example, a system with four available CPUs and a sustained load average of `8.0` warrants investigation.
-
-## CPU Monitoring
-
-Use CPU commands to identify available processors, overall CPU activity, and processes consuming the most CPU time.
-
-```bash
-# Show detailed CPU architecture and topology information
 lscpu
 
-# Show the number of processing units available to the current environment
-nproc
-
-# Show processes using the most CPU
+# Largest CPU consumers and interactive/system statistics
 ps -eo pid,user,comm,%cpu,time --sort=-%cpu | head -n 11
-
-# Display process and overall CPU activity interactively
 top
-
-# Display process, memory, paging, I/O, and CPU activity every second
 vmstat 1
-
-# Display load average for the previous 1, 5, and 15 minutes
-uptime
 ```
+
+> **Note:** Use `w -u` after `sudo -i` or `su`; `-u` ignores the current username while preserving useful terminal-process and CPU-time output.
+
+Load average is the average number of runnable (`R`) or uninterruptible (`D`) processes over 1, 5, and 15 minutes. Sustained load well above the processing units available to the workload can indicate CPU contention, I/O wait, or another bottleneck. For example, a four-CPU system with sustained load `8.0` warrants investigation.
 
 ### Optional `sysstat` Tools
 
-If the `sysstat` package is available through the host's assigned Satellite content view, install it from the root shell:
+If `sysstat` is available through enabled approved repositories, install it from the root shell:
 
 ```bash
 dnf install -y sysstat
-```
 
-Use `mpstat` for CPU utilization and `iostat` for disk I/O utilization:
-
-```bash
-# Display CPU utilization summary every second
 mpstat 1
-
-# Display utilization for each logical CPU every second
 mpstat -P ALL 1
-
-# Display extended disk I/O statistics every second
 iostat -xz 1
 ```
 
-> **Note:** If `sysstat` is unavailable, confirm that the package is included in an enabled Satellite repository and content view before modifying host repository configuration.
-
-### CPU Fields
+> If unavailable, confirm the package is present in enabled Satellite repositories; where Content Views are used, confirm the applicable Content View includes it before changing host repository configuration.
 
 | Field | Meaning |
 |---|---|
-| `%CPU` | CPU utilization attributed to a process. In `ps`, this is based on CPU time divided by elapsed process runtime and is not an instantaneous measurement. |
-| `TIME` or `TIME+` | Cumulative CPU time consumed by the process. |
-| `us` | CPU time spent running user-space processes. |
-| `sy` | CPU time spent running kernel code. |
-| `id` | Idle CPU time. |
-| `wa` | CPU time spent waiting for I/O operations. |
-| `st` | CPU time taken by the hypervisor on a virtual machine. |
+| `%CPU` | Process CPU use. In `ps`, CPU time divided by elapsed runtime; not instantaneous. |
+| `TIME` or `TIME+` | Cumulative process CPU time. |
+| `us` / `sy` / `id` | User-space / kernel / idle CPU time. |
+| `wa` | CPU time waiting for I/O. |
+| `st` | Hypervisor-stolen CPU time on virtual machines. |
 
-### CPU Usage in `top`
-
-| Key | Action |
-|---|---|
-| `P` | Sort processes by CPU usage. |
-| `1` | Toggle individual logical CPU statistics. |
-| `H` | Toggle individual threads. |
-| `f` | Select or remove displayed fields. |
-| `q` | Quit. |
+In `top`, use `P` to sort by CPU, `1` for logical CPUs, `H` for threads, `f` for fields, and `q` to quit.
 
 ## Process Priority
 
-### Nice Values
-
-| Value | Meaning |
+| Nice value | Meaning |
 |---:|---|
 | `-20` | Highest scheduling priority |
-| `0` | Default priority |
+| `0` | Default |
 | `+19` | Lowest scheduling priority |
 
-Negative nice values generally require root privileges or the appropriate capability. Higher nice values mean **lower** scheduling priority.
+Negative values generally require root privileges or the appropriate capability. Higher nice values mean **lower** scheduling priority.
 
 ```bash
-# Start a command with lower CPU scheduling priority
 nice -n 10 command
-
-# Start a command with higher CPU scheduling priority
 nice -n -10 command
-
-# Display the current nice value for a process
 ps -o pid,ni,pri,comm -p 1234
-
-# Change the priority of a running process
 renice -n 5 -p 1234
 ```
 
 {: .warning }
-> Use `renice` only after confirming the target PID and workload impact. Increasing a process's nice value lowers its CPU scheduling priority; decreasing the nice value raises its priority and can negatively affect other workloads.
+> Confirm the PID and workload effect before `renice`. Increasing nice lowers CPU priority; decreasing nice raises priority and can adversely affect other workloads.
 
 ## Troubleshooting Sequence
 
-Use this sequence for a suspected runaway, stalled, or resource-intensive process:
-
 ```bash
-# 1. Identify the process and parent process
+# 1. Identify the process and parent
 ps -eo pid,ppid,user,stat,%cpu,%mem,etime,comm --sort=-%cpu | head -n 20
 
-# 2. Inspect the process command line and open files
+# 2. Inspect command line and open files
 ps -fp <pid>
 lsof -p <pid>
 
-# 3. Review service status and recent logs, if systemd-managed
+# 3. For systemd services, review status and logs
 systemctl status <service>
 journalctl -u <service> -b --no-pager -n 100
 
-# 4. Attempt graceful service or process termination
+# 4. Attempt graceful termination
 systemctl stop <service>
 kill -15 <pid>
 
-# 5. Reassess before escalating to SIGKILL
+# 5. Reassess before SIGKILL
 ps -fp <pid>
 ```
 
-> **Note:** `lsof` might not be installed on minimal systems. If needed, obtain it through the approved Satellite content view.
+> **Note:** `lsof` might not be installed on minimal systems. Obtain it only from approved repositories.
 
 ## Important Tips
 
-- Prefer `systemctl stop`, `restart`, or `reload` for systemd-managed services.
-- Preview `pgrep` matches before using `pkill`, `killall`, `renice`, or command substitution.
-- Use `pgrep -x` and `pkill -x` for exact process-name matching.
-- Use `w -u` after `sudo -i` or `su`.
-- Use `vmstat -y` to omit the initial since-boot statistics report.
-- Interpret high load average together with CPU utilization, I/O wait, memory availability, swap activity, and application behavior.
-- Use `free -h` and `MemAvailable`, not `MemFree` alone, to assess available memory.
-- Use `top` for interactive analysis and `ps -eo` for repeatable command-line snapshots.
-- Install optional tools such as `sysstat` and `lsof` only from approved Satellite repositories.
+- Prefer `systemctl stop`, `restart`, or `reload` for systemd services.
+- Preview `pgrep` matches before `pkill`, `killall`, `renice`, or command substitution; use `pgrep -x` and `pkill -x` for exact names.
+- Use `w -u` after privilege changes and `vmstat -y` for current interval data only.
+- Interpret high load with CPU use, I/O wait, memory availability, swap activity, and application behavior.
+- Use `free -h` and `MemAvailable`, not `MemFree` alone, to evaluate memory availability.
+- Use `top` for interactive analysis and `ps -eo` for repeatable snapshots.
+- Install optional tools, including `sysstat` and `lsof`, only from approved repositories.
 
 ## References
 
