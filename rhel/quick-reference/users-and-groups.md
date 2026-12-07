@@ -8,27 +8,23 @@ nav_order: 4
 
 # User and Group Management
 
-Local user, group, password aging, account lockout, Active Directory identity, and baseline-aligned configuration essentials for RHEL.
+Local users, groups, password aging, lockout, Active Directory (AD) identity, and baseline-aligned configuration for RHEL.
 
-> **Scope:** RHEL 8–10 systems using Bash.
->
-> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless otherwise noted, commands that modify system state are intended to run from the resulting root shell.
->
-> **Identity scope:** `useradd`, `usermod`, `userdel`, `groupadd`, `groupmod`, and `groupdel` manage **local** accounts and groups only. Active Directory users and groups are managed through Active Directory and resolved on RHEL through SSSD.
+> **Scope:** RHEL 8–10 systems using Bash.  
+> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless noted otherwise, state-changing commands run from the resulting root shell.  
+> **Identity scope:** `useradd`, `usermod`, `userdel`, `groupadd`, `groupmod`, and `groupdel` manage **local** accounts and groups only. Manage AD identities in AD; RHEL resolves them through SSSD.
 
 {: .note }
-> Validate password, account-lockout, home-directory, and mount requirements against the currently applicable organizational baseline and STIG before implementing changes in a production environment.
+> Validate password, lockout, home-directory, mount, and other applicable requirements against the current organizational baseline and STIG before production changes.
 
 ## Local and Active Directory Identities
 
-| Identity Type | Management Method | Example Verification |
+| Identity | Management | Verification |
 |---|---|---|
-| Local user | `/etc/passwd`, `/etc/shadow`, and local account-management commands | `getent passwd <username>` |
-| Local group | `/etc/group`, `/etc/gshadow`, and local group-management commands | `getent group <groupname>` |
-| Active Directory user | Active Directory; resolved through SSSD | `getent passwd '<user>@<ad-domain>'` |
-| Active Directory group | Active Directory; resolved through SSSD | `getent group '<group>@<ad-domain>'` |
-
-Verify domain membership and SSSD identity resolution:
+| Local user | `/etc/passwd`, `/etc/shadow`, local account commands | `getent passwd <username>` |
+| Local group | `/etc/group`, `/etc/gshadow`, local group commands | `getent group <groupname>` |
+| AD user | Active Directory; resolved by SSSD | `getent passwd '<user>@<ad-domain>'` |
+| AD group | Active Directory; resolved by SSSD | `getent group '<group>@<ad-domain>'` |
 
 ```bash
 realm list
@@ -37,134 +33,93 @@ getent passwd 'jdoe@ad.example.com'
 getent group 'Linux Server Admins@ad.example.com'
 ```
 
-> **Offline operation:** On disconnected managed hosts, Active Directory user and group resolution depends on the SSSD cache and its configured offline-login behavior. Confirm that the required identity resolves with `getent` before relying on it for access validation.
+> **Offline operation:** AD resolution on disconnected hosts depends on SSSD cache data and configured offline-login behavior. Confirm required identities resolve with `getent` before relying on access validation.
 
 ## Managing Local Users
 
-### Create Local Users
+### Create Users and Set Defaults
 
 ```bash
-# Create a local user with a home directory
+# Local users
 useradd -m jsmith
-
-# Create a local user and add the user to wheel for sudo access
 useradd -m -G wheel jsmith
-
-# Create a non-interactive local service account
 useradd -r -s /sbin/nologin svc_app
-
-# Create a local user with multiple secondary groups
 useradd -m -G sales,ops linda
-```
 
-### Common `useradd` Options
-
-| Option | Description |
-|---|---|
-| `-m` | Create the user's home directory. |
-| `-u UID` | Specify the user ID. |
-| `-G groups` | Assign secondary groups. |
-| `-g GID` | Specify the primary group. |
-| `-c comment` | Set the GECOS comment field. |
-| `-s shell` | Specify the login shell. |
-| `-d dir` | Specify the home directory. |
-| `-r` | Create a system account. |
-
-### Modifying `useradd` Defaults
-
-```bash
-# View current defaults
+# View or change defaults for future local users
 useradd -D
-
-# Change the default shell for newly created local users
 useradd -D -s /sbin/nologin
-
-# Change the default home-directory base
 useradd -D -b /home
 ```
 
-> **Caution:** Changing `useradd -D` affects future locally created users. It does not change existing accounts.
-
-### Key User and Group Configuration Files
-
-| File or Directory | Purpose |
+| `useradd` option | Description |
 |---|---|
-| `/etc/passwd` | Local user accounts: username, UID, primary GID, GECOS field, home directory, and login shell. |
+| `-m` | Create home directory. |
+| `-u UID` / `-g GID` | Set UID / primary group. |
+| `-G groups` | Set secondary groups. |
+| `-c comment` | Set GECOS field. |
+| `-s shell` / `-d dir` | Set login shell / home directory. |
+| `-r` | Create system account. |
+
+> **Caution:** `useradd -D` changes defaults for future locally created users only; it does not modify existing accounts.
+
+### Configuration Files
+
+| File or directory | Purpose |
+|---|---|
+| `/etc/passwd` | Local username, UID, primary GID, GECOS, home directory, and shell. |
 | `/etc/shadow` | Local password hashes and password/account-aging fields. |
-| `/etc/group` | Local group definitions and explicit secondary-group members. |
-| `/etc/gshadow` | Secure group passwords and group-administrator information. |
-| `/etc/default/useradd` | Default values used by `useradd`. |
-| `/etc/skel/` | Template files copied into newly created local user home directories. |
-| `/etc/login.defs` | System-wide defaults for local user creation, UID/GID ranges, `UMASK` or `HOME_MODE`, and password aging. |
-| `/etc/security/pwquality.conf` | Password-complexity requirements. |
-| `/etc/security/pwquality.conf.d/*.conf` | Drop-in password-complexity configuration files. |
-| `/etc/security/pwhistory.conf` | Password-history settings, when configured separately from PAM. |
-| `/etc/security/faillock.conf` | Account-lockout thresholds and failed-login tally configuration. |
-| `/etc/nologin` | Prevents non-root logins for PAM-aware services when present. |
+| `/etc/group` / `/etc/gshadow` | Local groups, explicit secondary members, secure group passwords, and group administrators. |
+| `/etc/default/useradd` | `useradd` defaults. |
+| `/etc/skel/` | Files copied into new local home directories. |
+| `/etc/login.defs` | Local-account defaults, UID/GID ranges, `UMASK` or `HOME_MODE`, and password aging. |
+| `/etc/security/pwquality.conf` and `.d/*.conf` | Password-complexity settings. |
+| `/etc/security/pwhistory.conf` | Password-history settings when separately configured from PAM. |
+| `/etc/security/faillock.conf` | Failed-login lockout and tally settings. |
+| `/etc/nologin` | Blocks non-root PAM-aware logins when present. |
 
-### Home Directory and Skeleton File Permissions
+### Home Directories and Skeleton Files
 
-When `useradd -m` creates a home directory, the directory mode is determined by `HOME_MODE` or `UMASK` in `/etc/login.defs`. Files copied from `/etc/skel/` retain their source permissions.
-
-Inspect current settings:
+`useradd -m` uses `HOME_MODE` or `UMASK` in `/etc/login.defs`; files copied from `/etc/skel/` retain source permissions.
 
 ```bash
 grep -E '^(UMASK|HOME_MODE)' /etc/login.defs
 find /etc/skel -maxdepth 1 -type f -printf '%m %u:%g %p\n'
-```
 
-Set permissions on an individual skeleton file when required by the approved baseline:
-
-```bash
 chmod 0600 /etc/skel/.bash_profile
 chmod 0600 /etc/skel/.bashrc
-```
 
-Inspect an individual local user's home directory and initialization files:
-
-```bash
 stat -c '%a %U:%G %n' /home/<username>
 find /home/<username> -maxdepth 1 -name '.bash*' -printf '%m %u:%g %p\n'
 ```
 
-> **Caution:** Do not use broad commands such as `chmod 0700 /home/*` or `chmod 0600 /home/*/.bash*` without reviewing each target. They can affect service accounts, mounted home directories, shared directories, and files that require different permissions.
+> **Caution:** Do not broadly run `chmod 0700 /home/*` or `chmod 0600 /home/*/.bash*` without reviewing each target. Such commands can affect service accounts, mounted or shared directories, and files requiring different modes.
 
-### Modify Local Users
+### Modify or Delete Local Users
 
 ```bash
-# Add an existing local user to wheel
-# -a appends the group; omitting it replaces existing secondary groups
+# Add a secondary group; -a preserves existing secondary groups
 usermod -aG wheel jsmith
 
-# Set secondary groups; replaces all current secondary groups
+# Replace all secondary groups
 usermod -G sales,ops linda
 
-# Set the login shell to nologin
+# Set shell; lock or unlock password
 usermod -s /sbin/nologin jsmith
-
-# Lock or unlock a local user password
 usermod -L jsmith
 usermod -U jsmith
-```
 
-{: .important }
-> `usermod -aG` **appends** groups. Using `usermod -G` without `-a` replaces the user's existing secondary-group memberships.
-
-### Delete Local Users
-
-```bash
-# Delete a local user but retain the home directory and mail spool
+# Delete account; retain or remove home directory and mail spool
 userdel jsmith
-
-# Delete a local user and remove the home directory and mail spool
 userdel -r jsmith
-
-# Force-delete a local user account
 userdel -f jsmith
 ```
 
+{: .important }
+> `usermod -aG` appends secondary groups. `usermod -G` without `-a` replaces all current secondary-group memberships.
+
 {: .warning }
-> Before deleting a local account, identify active processes, file ownership, scheduled jobs, service dependencies, and retained-data requirements.
+> Before deleting an account, identify active processes, ownership, scheduled jobs, service dependencies, and data-retention requirements.
 >
 > ```bash
 > loginctl user-status jsmith
@@ -172,121 +127,74 @@ userdel -f jsmith
 > find / -xdev -uid "$(id -u jsmith)" -ls
 > ```
 
-## Local Account Login Restrictions
-
-### Restrict One Local User
+## Local Login Restrictions
 
 ```bash
-# Set one local user's shell to nologin
+# Restrict one local user
 usermod -s /sbin/nologin <username>
-
-# Lock a local account password
 passwd -l <username>
-
-# Set a local account expiration date in the past
 chage -E 0 <username>
-
-# Remove account expiration
 chage -E -1 <username>
-```
 
-### Restrict Non-Root Interactive Logins
-
-```bash
-# Create a maintenance-login message and block non-root PAM logins
+# Temporarily block non-root PAM logins
 cat > /etc/nologin <<'EOF'
 System maintenance in progress. Non-root logins are temporarily unavailable.
 EOF
-
-# Remove the block when maintenance is complete
 rm -f /etc/nologin
 ```
 
-| Method | What It Changes | Password Authentication | SSH Public-Key Authentication |
+| Method | Effect | Password authentication | SSH public-key authentication |
 |---|---|---|---|
-| `usermod -L` or `passwd -l` | Locks the local password hash | Blocks local password authentication | Does not by itself disable key-based login |
-| `chage -E 0` | Expires the local account | Blocks account access through PAM account checks | Normally blocks SSH access when `sshd` uses PAM |
-| `usermod -s /sbin/nologin` | Changes the configured login shell | Blocks interactive shell access for services that honor the shell | Can block interactive SSH sessions, depending on service and PAM configuration |
-| `/etc/nologin` | Activates `pam_nologin` behavior | Blocks non-root PAM logins while present | Blocks non-root PAM logins while present |
+| `usermod -L` or `passwd -l` | Locks local password hash | Blocks local password authentication | Does not independently disable key login |
+| `chage -E 0` | Expires local account | PAM account checks block access | Normally blocks SSH when `sshd` uses PAM |
+| `usermod -s /sbin/nologin` | Changes login shell | Blocks interactive shells for services honoring the shell | Can block interactive SSH, depending on service and PAM configuration |
+| `/etc/nologin` | Activates `pam_nologin` | Blocks non-root PAM logins while present | Blocks non-root PAM logins while present |
 
 {: .warning }
-> `passwd -l` and `usermod -L` lock only the password hash. They do not independently disable SSH public-key access.
->
-> For emergency access restriction, use the method approved by your organization and validate the result with an authorized test account. Do not assume that a password lock alone disables all authentication methods.
+> `passwd -l` and `usermod -L` lock only the password hash; they do not independently disable SSH public-key access. For emergency restrictions, use the approved method and validate it with an authorized test account.
 
 ## Password and Account Management
 
-The commands in this section apply to **local accounts**. Active Directory password expiration, password history, and account policies are normally managed in Active Directory.
-
-### Common Password Commands
+These commands apply to **local** accounts. AD password expiration, history, and account policies are normally managed in AD.
 
 ```bash
-# Change the current user's password
+# Password management
 passwd
-
-# Set or change a local user's password
 passwd <username>
-
-# Check local password status and aging
 passwd -S <username>
-
-# Lock or unlock a local account password
 passwd -l <username>
 passwd -u <username>
-
-# Set password aging values: minimum 30, warning 3, maximum 90 days
 passwd -n 30 -w 3 -x 90 <username>
-```
 
-### Account Aging with `chage`
-
-```bash
-# Display local password and account-expiration details
+# Account and password aging
 chage -l <username>
-
-# Set a local account-expiration date
 chage -E 2027-12-31 <username>
-
-# Set maximum, minimum, warning, and inactive days
 chage -M 90 <username>
 chage -m 7 <username>
 chage -W 14 <username>
 chage -I 30 <username>
-
-# Set local password or account expiration to never expire
 chage -M -1 <username>
 chage -E -1 <username>
 ```
 
-### Common `chage` Options
-
-| Option | Description |
+| `chage` option | Description |
 |---|---|
-| `-l` | Display current password and account-expiration details. |
-| `-M days` | Set maximum number of days before a password change is required; `-1` disables password expiration. |
-| `-m days` | Set minimum number of days between password changes. |
-| `-W days` | Set number of warning days before password expiration. |
-| `-I days` | Set number of inactive days after password expiration before the account is disabled. |
-| `-E date` | Set account expiration date in `YYYY-MM-DD` format; `-1` disables account expiration. |
+| `-l` | Display password and account-expiration details. |
+| `-M days` / `-m days` | Maximum / minimum password age; `-M -1` disables password expiration. |
+| `-W days` | Password-expiration warning period. |
+| `-I days` | Inactive days after password expiration before disabling the account. |
+| `-E YYYY-MM-DD` | Account-expiration date; `-E -1` disables account expiration. |
 
-### Allowing Key-Based or Smart-Card SSH Login When a Local Password Is Expired
+## Expired Local Passwords with SSH Key or Smart Card
 
-Some local accounts authenticate to SSH using an approved smart card or SSH public key rather than a local password. By default, the PAM account phase can deny these logins when the local password is expired.
+For an approved **local** account using SSH public-key or smart-card authentication, PAM account checks can deny login when the local password is expired. Add `no_pass_expiry` to the `pam_unix.so` **account** rule to permit an otherwise successful non-password authentication method.
 
-To allow approved key-based or smart-card SSH authentication for a **local account** with an expired password, add the `no_pass_expiry` option to the `pam_unix.so` **account** rule.
-
-The `no_pass_expiry` option applies only when another authentication method succeeds, such as SSH public-key authentication or smart-card authentication. It does not allow password authentication with an expired password.
+`no_pass_expiry` applies only after another method succeeds; it does **not** permit password authentication with an expired password.
 
 {: .warning }
-> **Use an `authselect` custom profile**
->
-> Do not directly edit `/etc/pam.d/system-auth` or `/etc/pam.d/password-auth`. On systems managed by `authselect`, those generated files can be overwritten.
->
-> Make this change only in an approved custom `authselect` profile. Because this change affects all users of the selected profile, test it first with an authorized nonproduction local account.
+> **Use an `authselect` custom profile.** Do not edit generated `/etc/pam.d/system-auth` or `/etc/pam.d/password-auth` directly; `authselect` can overwrite them. This profile-wide change requires nonproduction testing with an authorized local account.
 
-#### 1. Record and Validate the Current `authselect` Configuration
-
-Run these commands from the root shell:
+### 1. Record the Current Configuration
 
 ```bash
 authselect check
@@ -294,56 +202,33 @@ authselect current
 authselect current -r
 ```
 
-Record the following information before making changes:
+Record the profile ID, enabled features (for example, `with-smartcard`, `with-sudo`, `with-mkhomedir`, and `with-faillock`), and `authselect check` result.
 
-- Current profile ID, such as `sssd` or `custom/<profile-name>`
-- Enabled features, such as `with-smartcard`, `with-sudo`, `with-mkhomedir`, or `with-faillock`
-- Current `authselect check` result
+> **Note:** AD-integrated RHEL hosts commonly use `sssd`. Preserve every currently enabled feature when selecting a replacement custom profile.
 
-> **Note:** RHEL systems joined to Active Directory through `realm` and SSSD commonly use the `sssd` profile. Preserve all currently enabled profile features when selecting a replacement custom profile.
+### 2. Use or Create a Custom Profile
 
-#### 2. Determine Whether a Custom Profile Already Exists
-
-If `authselect current` shows a profile ID beginning with `custom/`, modify that existing approved custom profile.
-
-For example:
-
-```text
-Profile ID: custom/company-sssd
-Enabled features:
-- with-smartcard
-- with-sudo
-- with-mkhomedir
-- with-faillock
-```
-
-In this example, the editable profile files are located in:
+If the active profile begins with `custom/`, modify that approved profile. For example, profile `custom/company-sssd` is located at:
 
 ```text
 /etc/authselect/custom/company-sssd/
 ```
 
-If the current profile is a standard profile, such as `sssd`, create a custom profile.
-
-#### 3. Create a Custom Profile When Needed
-
-Create a custom profile based on the active `sssd` profile:
+Otherwise, create a custom profile based on `sssd`:
 
 ```bash
 authselect create-profile company-sssd-no-pass-expiry -b sssd --symlink-meta
 ```
 
-> **Important:** Do **not** use `--symlink-pam` when creating a profile that requires changes to `system-auth` or `password-auth`. The PAM template files must be copied into the custom profile so local changes persist.
+> **Important:** Do **not** use `--symlink-pam`; custom `system-auth` and `password-auth` templates must be copied locally for changes to persist.
 
-The command creates the profile directory:
+The new profile directory is:
 
 ```text
 /etc/authselect/custom/company-sssd-no-pass-expiry/
 ```
 
-#### 4. Back Up and Modify the Custom PAM Templates
-
-Back up the custom profile templates before editing:
+### 3. Back Up and Edit PAM Templates
 
 ```bash
 cp -a \
@@ -353,47 +238,31 @@ cp -a \
 cp -a \
   /etc/authselect/custom/<custom-profile>/password-auth \
   /etc/authselect/custom/<custom-profile>/password-auth.pre-no-pass-expiry
-```
 
-Edit both custom profile templates:
-
-```bash
 vi /etc/authselect/custom/<custom-profile>/system-auth
 vi /etc/authselect/custom/<custom-profile>/password-auth
 ```
 
-Locate the `pam_unix.so` account line in each file.
-
-Before:
+In **both** files, change only the existing `pam_unix.so` account line:
 
 ```text
+# Before
 account     required      pam_unix.so
-```
 
-After:
-
-```text
+# After
 account     required      pam_unix.so no_pass_expiry
 ```
 
-> **Important:** Preserve the existing control flag, spacing, and any existing module options. Add only `no_pass_expiry` to the existing `pam_unix.so` **account** line.
->
-> Do not add a second `pam_unix.so` account line.
+> Preserve the control flag, spacing, and existing options. Add only `no_pass_expiry`; do not add a second `pam_unix.so` account line.
 
-#### 5. Test the Generated Configuration Before Applying It
+### 4. Test and Apply
 
-Test the custom profile output before changing the active configuration:
+Test rendered output before applying. Include the same features recorded from `authselect current` when required.
 
 ```bash
 authselect test custom/<custom-profile> --system-auth
 authselect test custom/<custom-profile> --password-auth
-```
 
-If the profile requires features, include the same enabled features recorded from `authselect current`.
-
-Example:
-
-```bash
 authselect test \
   custom/company-sssd-no-pass-expiry \
   with-smartcard \
@@ -403,15 +272,13 @@ authselect test \
   --system-auth
 ```
 
-Confirm that the rendered output contains the intended line:
+Confirm rendered output contains:
 
 ```text
 account     required      pam_unix.so no_pass_expiry
 ```
 
-#### 6. Select or Reapply the Custom Profile
-
-If selecting a newly created custom profile, include the currently required features and create an `authselect` backup:
+Select a new profile with its existing required features and create a backup:
 
 ```bash
 authselect select \
@@ -433,13 +300,13 @@ authselect select \
   -b
 ```
 
-If the custom profile is already selected and you only modified its templates, apply the changes and create a backup:
+If the custom profile is already active, apply template changes instead:
 
 ```bash
 authselect apply-changes -b
 ```
 
-Validate the resulting configuration:
+Validate the generated configuration and SSH PAM includes:
 
 ```bash
 authselect check
@@ -448,60 +315,32 @@ grep -nE \
   '^[[:space:]]*account.*pam_unix\.so.*no_pass_expiry' \
   /etc/pam.d/system-auth \
   /etc/pam.d/password-auth
-```
 
-Confirm that `sshd` includes the relevant generated PAM stack:
-
-```bash
 grep -nE \
   '^(auth|account).*(system-auth|password-auth)' \
   /etc/pam.d/sshd
 ```
 
-#### 7. Test with an Authorized Nonproduction Local Account
+### 5. Test and Roll Back
 
-Test from a separate SSH session. Do not disconnect the current administrative session until validation is complete.
+From a separate SSH session, while retaining the current administrative session:
 
-1. Confirm the account's local password is expired:
-
-   ```bash
-   chage -l <local-username>
-   ```
-
-2. Confirm SSH public-key or smart-card authentication succeeds using the approved organizational authentication method.
-
-3. Confirm password authentication remains unavailable or requires password remediation, as required by policy.
-
-4. Confirm the account can establish an SSH session and perform only its authorized actions.
+1. Confirm the local password is expired: `chage -l <local-username>`.
+2. Confirm approved SSH public-key or smart-card authentication succeeds.
+3. Confirm password authentication remains unavailable or requires remediation as policy requires.
+4. Confirm the account can perform only authorized actions.
 
 {: .warning }
-> **Test both paths**
->
-> Verify that the approved smart-card or SSH key method succeeds while password authentication remains restricted for the expired-password account. Do not treat a successful `su` test as a substitute for an actual SSH test.
+> Test actual SSH authentication. A successful `su` test does not substitute for SSH validation.
 
-#### RHEL 10 Compatibility
-
-The `pam_ssh_agent_auth` module is not available in RHEL 10. Do not rely on that module for smart-card-based SSH authentication or sudo authentication workflows on RHEL 10.
-
-The `pam_unix.so no_pass_expiry` configuration remains relevant for local accounts that authenticate through another supported method, such as SSH public-key authentication or an approved smart-card authentication configuration. It prevents an expired local password from causing the PAM account phase to deny an otherwise successful non-password authentication.
-
-#### Rollback
-
-List available `authselect` backups:
+RHEL 10 does not provide `pam_ssh_agent_auth`; do not rely on it for smart-card SSH or sudo workflows. `pam_unix.so no_pass_expiry` remains applicable to local accounts using supported non-password methods.
 
 ```bash
+# List and restore authselect backups
 authselect backup-list
-```
-
-Restore a previous generated configuration if required:
-
-```bash
 authselect backup-restore <backup-name>
-```
 
-If the issue is limited to the custom template change, restore the saved custom template backups and reapply the profile:
-
-```bash
+# Restore custom-template backups, then reapply
 cp -a \
   /etc/authselect/custom/<custom-profile>/system-auth.pre-no-pass-expiry \
   /etc/authselect/custom/<custom-profile>/system-auth
@@ -514,24 +353,14 @@ authselect apply-changes -b
 authselect check
 ```
 
-> **Maintenance requirement:** Custom `authselect` profiles require review after relevant operating-system or `authselect` updates. Compare the custom PAM templates with the current vendor `sssd` profile when updating RHEL.
+> **Maintenance:** Review custom profiles after relevant RHEL or `authselect` updates; compare their PAM templates with the current vendor `sssd` profile.
 
-## Password Complexity and Aging Requirements
+## Password Complexity, Aging, and History
 
-Password-policy requirements vary by organizational baseline, system role, and applicable STIG release. Use the following examples only after confirming approved values.
-
-### Password Complexity: `pwquality`
-
-Password complexity is configured in:
-
-- `/etc/security/pwquality.conf`
-- `/etc/security/pwquality.conf.d/*.conf`
-
-Example local policy drop-in:
+Requirements vary by baseline, role, and STIG release. Confirm approved values before implementation.
 
 ```ini
 # /etc/security/pwquality.conf.d/local_policy.conf
-
 minlen = 15
 dcredit = -1
 ucredit = -1
@@ -542,239 +371,155 @@ maxrepeat = 3
 dictcheck = 1
 ```
 
-### Password Aging: `/etc/login.defs`
-
-Default local password-aging and account-creation policies are configured in `/etc/login.defs`.
-
 ```ini
+# /etc/login.defs
 PASS_MAX_DAYS   60
 PASS_MIN_DAYS   1
 PASS_WARN_AGE   7
 ```
 
-> **Note:** Changes to `/etc/login.defs` apply to newly created local accounts. Review and update existing local accounts separately with `chage` or `passwd` where required.
+> `/etc/login.defs` changes apply to newly created local users. Update existing accounts separately with `chage` or `passwd` when required.
 
-### Password History
-
-Password-history settings can be configured in:
-
-```text
-/etc/security/pwhistory.conf
-```
-
-Example:
+Password history can be configured in `/etc/security/pwhistory.conf`:
 
 ```ini
 remember = 5
 ```
 
-### `enforce_for_root`
-
-The `enforce_for_root` setting controls whether applicable password-quality or password-history rules apply when `root` uses `passwd`.
-
-Example:
+`enforce_for_root` applies applicable password-quality or history rules when `root` uses `passwd`:
 
 ```ini
 enforce_for_root
 ```
 
-> **Caution:** Validate root-account password policy against the approved baseline before enabling or changing `enforce_for_root`.
+> **Caution:** Validate root password policy against the approved baseline before changing `enforce_for_root`.
 
 ## Group Management
 
-### Common Local Group Commands
-
 ```bash
-# Create a local group
+# Create, rename, or delete local groups
 groupadd appadmins
-
-# Create a local group with a specific GID
 groupadd -g 2050 appadmins
-
-# Rename a local group
 groupmod -n newname oldname
-
-# Delete a local group
 groupdel appadmins
-```
 
-### Add or Remove Local Group Members
-
-```bash
-# Add a local user to a local group
+# Add or remove local members
 usermod -aG appadmins jsmith
-
-# Add or remove a local user using gpasswd
 gpasswd -a jsmith appadmins
 gpasswd -d jsmith appadmins
 
-# Display a local or AD-resolved group
+# Display local or AD-resolved groups
 getent group appadmins
 getent group 'Linux Server Admins@ad.example.com'
 
-# List, add, or remove members in a local group
+# List, add, or remove members of a local group
 groupmems -g appadmins -l
 groupmems -g appadmins -a jsmith
 groupmems -g appadmins -d jsmith
 ```
 
-{: .note }
-> `usermod`, `gpasswd`, and `groupmems` modify local account and group data. Do not use them to attempt to change Active Directory membership.
->
-> Manage AD group membership in Active Directory, then verify RHEL resolution with `getent group '<group>@<ad-domain>'`.
+> `usermod`, `gpasswd`, and `groupmems` modify local data only. Manage AD membership in AD and verify resolution with `getent group '<group>@<ad-domain>'`.
 
 ## Active Directory Administrative Access
 
-Grant Active Directory users or groups sudo access through a `sudoers` drop-in. Use the exact identity format returned by `getent`.
-
-Verify identity resolution first:
+Grant AD users or groups sudo through a sudoers drop-in, using the exact `getent` identity format.
 
 ```bash
 getent passwd 'jdoe@ad.example.com'
 getent group 'Linux Server Admins@ad.example.com'
-```
-
-Example `/etc/sudoers.d/ad_admins` file:
-
-```sudoers
-# Active Directory user with full administrative access
-"jdoe@ad.example.com" ALL=(ALL) ALL
-
-# Active Directory group with full administrative access
-"%Linux Server Admins@ad.example.com" ALL=(ALL) ALL
-```
-
-Create or edit the file safely:
-
-```bash
 visudo -f /etc/sudoers.d/ad_admins
 ```
 
-Validate the configuration:
+Example `/etc/sudoers.d/ad_admins`:
+
+```sudoers
+# AD user
+"jdoe@ad.example.com" ALL=(ALL) ALL
+
+# AD group
+"%Linux Server Admins@ad.example.com" ALL=(ALL) ALL
+```
 
 ```bash
 visudo -c -f /etc/sudoers.d/ad_admins
 sudo -l -U 'jdoe@ad.example.com'
 ```
 
-> **Note:** A direct AD user or AD group rule grants equivalent full sudo privileges, but it does not make that AD identity a literal member of the local `wheel` group.
->
-> Prefer granting administrator access to an approved AD group rather than creating identical rules for individual AD users.
+> AD sudo rules grant equivalent privileges but do not make AD identities literal local `wheel` members. Prefer approved AD administrator groups over individual user rules.
 
 ## Account Locking with `faillock`
 
-`pam_faillock` tracks failed authentication attempts. The configured behavior depends on `/etc/security/faillock.conf`, the selected `authselect` profile, and applicable organizational policy.
-
-### Example `/etc/security/faillock.conf`
+`pam_faillock` behavior depends on `/etc/security/faillock.conf`, the selected `authselect` profile, and policy.
 
 ```ini
-# Example only; validate approved values before use
+# Example only; validate approved values
 dir = /var/log/faillock
 deny = 3
 fail_interval = 900
 unlock_time = 0
 ```
 
-When using a non-default tally directory, specify it with `--dir`:
+If using a non-default tally directory:
 
 ```bash
-# View failed-login attempts for a user
 faillock --dir /var/log/faillock --user <username>
-
-# Reset failed-login attempts
 faillock --dir /var/log/faillock --user <username> --reset
-
-# View failure records for all users
 faillock --dir /var/log/faillock
 ```
 
-### Troubleshooting a Locked Local Account
-
-1. Confirm the active `authselect` configuration:
-
-   ```bash
-   authselect current
-   ```
-
-2. Check whether `pam_faillock.so` is included in the PAM configuration:
-
-   ```bash
-   grep -r "pam_faillock.so" /etc/pam.d
-   ```
-
-3. Check `/etc/security/faillock.conf` for a configured `dir=` setting.
-
-4. View and, when authorized, reset the user's failed-login tally:
-
-   ```bash
-   faillock --user <username>
-   faillock --user <username> --reset
-   ```
-
-5. Reset the user's password only when the password is unknown or must be changed:
-
-   ```bash
-   passwd <username>
-   ```
-
-{: .note }
-> Systems configured with the `silent` option might not display lockout messages to users.
-
-## Password and Group File Integrity
-
-### Verify Local Account Database Files
+Troubleshoot a locked local account:
 
 ```bash
-# Check passwd-file integrity without making changes
-pwck -r
+authselect current
+grep -r "pam_faillock.so" /etc/pam.d
+faillock --user <username>
+faillock --user <username> --reset
+passwd <username>
+```
 
-# Check group-file integrity without making changes
+Check `/etc/security/faillock.conf` for `dir=`. Reset the password only when unknown or required to change.
+
+> **Note:** Systems using `silent` might not display lockout messages.
+
+## Local Account Database Integrity
+
+```bash
+# Read-only integrity checks
+pwck -r
 grpck -r
 
-# Compare usernames in passwd and shadow
+# Compare passwd and shadow usernames
 diff \
   <(awk -F: '{print $1}' /etc/passwd | sort) \
   <(awk -F: '{print $1}' /etc/shadow | sort)
 
-# Identify malformed passwd entries; valid records have seven fields
+# Identify malformed records
 awk -F: 'NF != 7 {print "Line " NR ": " $0}' /etc/passwd
-
-# Identify malformed shadow entries; valid records have nine fields
 awk -F: 'NF != 9 {print "Line " NR ": " $0}' /etc/shadow
-```
 
-### Common Issues
-
-- Each `/etc/passwd` entry requires **seven fields** separated by **six colons**.
-- Each `/etc/shadow` entry requires **nine fields** separated by **eight colons**.
-- A local user appearing in `/etc/passwd` but not `/etc/shadow`, or vice versa, can indicate out-of-sync local account data.
-- Use `pwck` without `-r` only when prepared to correct issues interactively.
-- Use `vipw` to safely edit `/etc/passwd`.
-- Use `vipw -s` to safely edit `/etc/shadow`.
-
-Back up local account files before manual editing:
-
-```bash
+# Back up before manual editing
 cp -a /etc/passwd /etc/passwd.backup
 cp -a /etc/shadow /etc/shadow.backup
 cp -a /etc/group /etc/group.backup
 cp -a /etc/gshadow /etc/gshadow.backup
 ```
 
+- `/etc/passwd` entries require **seven fields** separated by **six colons**.
+- `/etc/shadow` entries require **nine fields** separated by **eight colons**.
+- Entries found in only one of `/etc/passwd` or `/etc/shadow` can indicate out-of-sync local account data.
+- Use `pwck` without `-r` only when prepared to correct issues interactively.
+- Use `vipw` for `/etc/passwd` and `vipw -s` for `/etc/shadow`.
+
 ## Practical Tips
 
-- System accounts commonly use UIDs below `1000`; normal local user accounts commonly use UIDs of `1000` or higher. Confirm local UID/GID ranges in `/etc/login.defs`.
-- Use `getent`, not only `/etc/passwd` or `/etc/group`, when verifying identities on AD-integrated systems.
-- Manage local users and groups with local account commands; manage AD user and group membership through Active Directory.
-- Validate identity resolution before creating an AD-related sudoers rule.
-- Use `visudo` for all sudoers changes.
-- Test a local user's login environment after making changes:
+- System accounts commonly use UIDs below `1000`; normal local users commonly use `1000` or higher. Confirm local ranges in `/etc/login.defs`.
+- On AD-integrated hosts, verify identities with `getent`, not only `/etc/passwd` or `/etc/group`.
+- Manage local identities locally; manage AD membership in AD.
+- Validate AD identity resolution before creating related sudoers rules; use `visudo` for every sudoers change.
+- Test local login behavior after changes:
 
 ```bash
-# Start a login shell as a local user
 su - <username>
-
-# Test an account configured with /sbin/nologin
 su -s /bin/bash - <username>
 ```
 
