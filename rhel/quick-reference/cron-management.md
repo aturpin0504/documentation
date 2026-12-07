@@ -10,8 +10,7 @@ nav_order: 12
 
 Scheduled jobs with `crond`, `run-parts`, and anacron.
 
-> **Scope:** RHEL 8–10 systems.
->
+> **Scope:** RHEL 8–10 systems.  
 > **Administrative workflow:** Run system-wide changes from the root shell after `sudo -i`.
 
 ## Cron Service
@@ -19,37 +18,28 @@ Scheduled jobs with `crond`, `run-parts`, and anacron.
 `crond` evaluates schedules every minute and runs matching jobs as the designated user.
 
 ```bash
-# Check cron service state
 systemctl status crond
-
-# Start now and enable at boot
 systemctl enable --now crond
-
-# Review current-boot cron logs
 journalctl -u crond -b
 ```
 
-> **Note:** Standard user-crontab and `/etc/cron.d/` changes normally do not require a `crond` restart. Use `crontab -e` for user crontabs; do not edit `/var/spool/cron/` files directly.
+> User crontab and `/etc/cron.d/` changes normally do not require restarting `crond`. Use `crontab -e`; do not edit `/var/spool/cron/` directly.
 
 ## Crontab Format
 
-### User Crontabs
-
-User crontabs run as the crontab owner and do not include a username field.
+User crontabs run as their owner and omit the username:
 
 ```text
 minute hour day-of-month month day-of-week command
 ```
 
-### System Crontabs
-
-`/etc/crontab` and `/etc/cron.d/*` files include a username field.
+`/etc/crontab` and `/etc/cron.d/*` include the user:
 
 ```text
 minute hour day-of-month month day-of-week user command
 ```
 
-| Field | Valid Values | Example |
+| Field | Valid values | Example |
 |---|---|---|
 | Minute | `0-59` | `0`, `*/15` |
 | Hour | `0-23` | `2`, `8-17` |
@@ -59,20 +49,18 @@ minute hour day-of-month month day-of-week user command
 | User | System crontabs only | `root` |
 | Command | Absolute command or script path | `/usr/local/sbin/job` |
 
-Examples:
-
 ```cron
-# Run every 15 minutes
+# Every 15 minutes
 */15 * * * * /usr/local/bin/check-status
 
-# Run at 02:00 Monday through Friday
+# 02:00 Monday through Friday
 0 2 * * 1-5 /usr/local/bin/weekday-task
 
-# System job: run at minute 11 every hour as root
+# System crontab: minute 11 each hour as root
 11 * * * * root /usr/bin/logger -t example-cron "hourly job completed"
 ```
 
-### Time Syntax
+### Time Syntax and Nicknames
 
 | Syntax | Meaning |
 |---|---|
@@ -82,17 +70,15 @@ Examples:
 | `/` | Step value |
 | `mon-fri` / `jan-dec` | Three-letter day or month names |
 
-> **Day matching:** When both day-of-month and day-of-week are restricted, cron runs the job when **either** field matches.
->
-> ```cron
-> 30 4 1,15 * 5 /usr/local/bin/example-job
-> ```
->
-> This runs at 04:30 on the first and fifteenth of each month and every Friday.
+When day-of-month and day-of-week are both restricted, cron runs when **either** matches:
 
-### Cron Nicknames
+```cron
+30 4 1,15 * 5 /usr/local/bin/example-job
+```
 
-| Nickname | Equivalent Schedule |
+This runs at 04:30 on the first and fifteenth and every Friday.
+
+| Nickname | Equivalent schedule |
 |---|---|
 | `@reboot` | Run when `crond` starts |
 | `@yearly` or `@annually` | `0 0 1 1 *` |
@@ -104,36 +90,32 @@ Examples:
 ## Cron Command Requirements
 
 - Use absolute paths for commands, scripts, files, and logs.
-- Define required environment variables explicitly.
+- Set required environment variables explicitly.
 - Redirect output intentionally.
-- Escape percent signs as `\%`; unescaped `%` becomes a newline and passes remaining text to standard input.
-- Do not use inline comments after a command; cron treats them as command text.
-- End each crontab file with a newline.
-
-Example with logging:
+- Escape `%` as `\%`; an unescaped percent becomes a newline and passes remaining text to STDIN.
+- Do not append inline comments to commands; cron treats them as command text.
+- End each crontab with a newline.
 
 ```cron
 0 2 * * * /usr/local/sbin/backup-job >> /var/log/backup-job.log 2>&1
 ```
 
-## Cron Locations
+## Cron Locations and Environment
 
 | Location | Purpose |
 |---|---|
-| User crontab | User-owned scheduled jobs; manage with `crontab -e`. |
-| `/etc/cron.d/` | Locally managed system-wide schedules; includes a username field. |
-| `/etc/crontab` | Main system crontab; avoid modifying unless required. |
-| `/etc/cron.hourly/` | Periodic hourly scripts. |
-| `/etc/cron.daily/` | Periodic daily scripts. |
-| `/etc/cron.weekly/` | Periodic weekly scripts. |
-| `/etc/cron.monthly/` | Periodic monthly scripts. |
-| `/etc/anacrontab` | Anacron schedule and periodic-job settings. |
+| User crontab | User-owned jobs; manage with `crontab -e`. |
+| `/etc/cron.d/` | Locally managed system-wide schedules with a username field. |
+| `/etc/crontab` | Main system crontab; avoid changing unless required. |
+| `/etc/cron.hourly/` | Hourly scripts. |
+| `/etc/cron.daily/` | Daily scripts. |
+| `/etc/cron.weekly/` | Weekly scripts. |
+| `/etc/cron.monthly/` | Monthly scripts. |
+| `/etc/anacrontab` | Anacron schedule and periodic-job configuration. |
 
-> **Recommendation:** Use a dedicated root-owned file in `/etc/cron.d/` for a system-wide job requiring an exact schedule. Use periodic directories for simple hourly, daily, weekly, or monthly maintenance scripts.
+> **Recommendation:** Use a dedicated root-owned `/etc/cron.d/` file for exact system-wide schedules. Use periodic directories for simple hourly, daily, weekly, or monthly maintenance.
 
-## Environment Variables
-
-Cron has a minimal environment. Define required values at the top of the crontab.
+Cron has a minimal environment. Define required values at the top of the crontab:
 
 ```cron
 SHELL=/bin/bash
@@ -145,16 +127,16 @@ CRON_TZ=UTC
 0 2 * * * /usr/local/sbin/example-maintenance
 ```
 
-> **Note:** `MAILTO` requires a functioning local mail transport or relay. Redirect output to a managed log file when mail delivery is not assured.
+> `MAILTO` requires a functioning local mail transport or relay. Redirect output to a managed log when mail delivery is not assured.
 
 ## Manage User Cron Jobs
 
 ```bash
-# Edit or list root's cron jobs
+# Root
 crontab -e
 crontab -l
 
-# Edit or list another user's cron jobs
+# Another user
 crontab -e -u <username>
 crontab -l -u <username>
 
@@ -164,11 +146,9 @@ crontab -r -u <username>
 ```
 
 {: .warning }
-> `crontab -r` deletes the selected user's crontab without opening an editor. List the crontab first when practical.
+> `crontab -r` deletes the selected crontab without opening an editor. List it first when practical.
 
 ## Create a System Cron Job
-
-Create a dedicated file in `/etc/cron.d/`:
 
 ```bash
 cat > /etc/cron.d/example-maintenance <<'EOF'
@@ -182,30 +162,22 @@ EOF
 chown root:root /etc/cron.d/example-maintenance
 chmod 0644 /etc/cron.d/example-maintenance
 restorecon -v /etc/cron.d/example-maintenance
-```
 
-Verify the file:
-
-```bash
 ls -lZ /etc/cron.d/example-maintenance
 cat /etc/cron.d/example-maintenance
 journalctl -u crond --since today
 ```
 
 {: .warning }
-> `/etc/cron.d/` jobs run with the privileges of the username field. Keep these files owned by `root` and not writable by group or other users.
+> `/etc/cron.d/` jobs run with the privileges in the username field. Keep these files owned by `root` and not writable by group or other users.
 
 ## Periodic Scripts and `run-parts`
 
-Scripts in periodic directories are run by the local periodic-job configuration, commonly through `run-parts`.
-
-Create a daily script:
+Periodic-directory scripts run through local periodic-job configuration, commonly `run-parts`.
 
 ```bash
 vi /etc/cron.daily/example-maintenance
 ```
-
-Example content:
 
 ```bash
 #!/bin/bash
@@ -220,61 +192,48 @@ Example content:
 /usr/bin/logger -t example-maintenance "Daily maintenance completed"
 ```
 
-Set ownership, permissions, and the policy-defined SELinux context:
-
 ```bash
 chown root:root /etc/cron.daily/example-maintenance
 chmod 0755 /etc/cron.daily/example-maintenance
 restorecon -v /etc/cron.daily/example-maintenance
-```
 
-Verify the script:
-
-```bash
-# Confirm run-parts accepts the script name
+# Confirm accepted filename; does not execute the script
 run-parts --test /etc/cron.daily
 
-# Test the script directly
+# Test directly
 /etc/cron.daily/example-maintenance
 
-# Review owner, permissions, and SELinux context
 ls -lZ /etc/cron.daily/example-maintenance
 ```
 
-| Setting | Recommended Value |
+| Setting | Recommended value |
 |---|---|
-| Owner and group | `root:root` |
-| Script mode | `0755` |
+| Owner/group | `root:root` |
+| Mode | `0755` |
 | Interpreter | Shebang, such as `#!/bin/bash` |
 | SELinux context | Verify with `matchpathcon`; correct with `restorecon` |
 
-> **Note:** `run-parts --test <directory>` confirms whether the local `run-parts` configuration accepts the script name. It does not execute the script.
->
-> The `install` command is an optional alternative when copying an existing script into a periodic directory:
->
-> ```bash
-> install -o root -g root -m 0755 \
->   ./example-maintenance \
->   /etc/cron.daily/example-maintenance
-> ```
+Optional installation method for an existing script:
+
+```bash
+install -o root -g root -m 0755 \
+  ./example-maintenance \
+  /etc/cron.daily/example-maintenance
+```
 
 ## Anacron and Periodic Jobs
 
-For normal maintenance scripts, place executable scripts in the appropriate periodic directory. Do not modify `/etc/anacrontab` unless the required schedule cannot be met with the standard directories.
+For standard maintenance, place executable scripts in periodic directories. Change `/etc/anacrontab` only when the standard directories cannot meet the required schedule.
 
-| Requirement | Recommended Location |
+| Requirement | Recommended location |
 |---|---|
 | Exact schedule | `/etc/cron.d/` |
 | User-owned job | User crontab |
 | Hourly maintenance | `/etc/cron.hourly/` |
-| Daily maintenance with catch-up behavior | `/etc/cron.daily/` |
-| Weekly maintenance with catch-up behavior | `/etc/cron.weekly/` |
-| Monthly maintenance with catch-up behavior | `/etc/cron.monthly/` |
+| Daily, weekly, or monthly maintenance with catch-up | Corresponding `/etc/cron.daily/`, `/etc/cron.weekly/`, or `/etc/cron.monthly/` directory |
 | Nonstandard catch-up interval | `/etc/anacrontab` |
 
-> **Note:** On typical RHEL systems, anacron runs the daily, weekly, and monthly periodic directories through `run-parts`. You do not need to add a separate anacron entry for a script already placed in one of those directories.
-
-Review the local configuration only when verifying schedule behavior or troubleshooting:
+Typical RHEL systems use anacron and `run-parts` for daily, weekly, and monthly directories; do not add a separate anacron entry for a script already in one of those locations.
 
 ```bash
 rpm -q cronie-anacron
@@ -284,44 +243,36 @@ cat /etc/cron.d/0hourly
 ```
 
 {: .warning }
-> Do not use `/etc/cron.daily/`, `/etc/cron.weekly/`, or `/etc/cron.monthly/` for work that must run at an exact clock time. Anacron can delay execution and apply randomized delays.
+> Do not use `/etc/cron.daily/`, `/etc/cron.weekly/`, or `/etc/cron.monthly/` when execution must occur at an exact clock time. Anacron can delay execution and apply randomized delays.
 
 ## Operational Checks
 
 ```bash
-# Review cron service state
 systemctl status crond
 
-# Review root cron jobs
 crontab -l
-
-# Review system cron schedules
 cat /etc/crontab
 ls -la /etc/cron.d/
 
-# Review periodic scripts
 ls -la /etc/cron.hourly/
 ls -la /etc/cron.daily/
 ls -la /etc/cron.weekly/
 ls -la /etc/cron.monthly/
 
-# Review anacron configuration
 cat /etc/anacrontab
-
-# Review cron daemon logs
 journalctl -u crond --since today
 ```
 
 ## Important Tips
 
 - Use `/etc/cron.d/` for exact system-wide schedules.
-- Use `crontab -e`; do not edit `/var/spool/cron/` directly.
-- User crontabs do not include a username; `/etc/crontab` and `/etc/cron.d/*` files do.
-- Use absolute paths and an explicit `PATH`.
-- Use `run-parts --test` before relying on periodic-directory scripts.
-- Use `matchpathcon` and `restorecon` for SELinux context verification and correction.
-- Use `journalctl` first; do not assume `/var/log/messages` or `/var/log/cron` exists.
-- Consider a systemd timer for new work that requires service dependencies, retries, or systemd-specific controls.
+- Use `crontab -e`; never edit `/var/spool/cron/` directly.
+- User crontabs omit usernames; `/etc/crontab` and `/etc/cron.d/*` include them.
+- Use absolute paths and explicit `PATH` values.
+- Run `run-parts --test` before depending on periodic-directory scripts.
+- Verify SELinux contexts with `matchpathcon` and correct them with `restorecon`.
+- Start troubleshooting with `journalctl`; do not assume `/var/log/messages` or `/var/log/cron` exists.
+- Consider a systemd timer for new jobs requiring service dependencies, retries, or other systemd-specific controls.
 
 ## References
 
