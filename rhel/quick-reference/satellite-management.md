@@ -8,180 +8,118 @@ nav_order: 8
 
 # Red Hat Satellite Management
 
-Satellite administration procedures for health checks, backups, package updates, patch updates, version upgrades, service management, manifests, and custom-content credentials.
+Satellite health checks, backups, updates, upgrades, services, manifests, and custom-content credentials.
 
-> **Scope:** This page is written for Red Hat Satellite 6.16. Satellite 6.16 is documented for RHEL 8 and RHEL 9 base systems.
->
-> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Commands in this guide are intended to run from the resulting root shell.
->
-> **Maintenance rule:** Use `satellite-maintain` for Satellite lifecycle operations. Do not run direct `dnf install`, `dnf update`, or `dnf upgrade` on a Satellite server unless Red Hat Support or an approved, version-specific maintenance procedure explicitly requires it.
+> **Scope:** Satellite 6.16, documented for RHEL 8 and RHEL 9 base systems.  
+> **Administrative workflow:** Authorized administrators begin with `sudo -i`; all commands run from the resulting root shell.  
+> **Maintenance rule:** Use `satellite-maintain` for Satellite lifecycle actions. Do not use direct `dnf install`, `dnf update`, or `dnf upgrade` on Satellite unless Red Hat Support or an approved version-specific procedure explicitly requires it.
 
 {: .important }
-> Satellite maintenance is version-specific. Before updating, upgrading, restoring, or changing repository configuration, confirm the installed Satellite version, installed RHEL version, connected or disconnected deployment architecture, and applicable Red Hat documentation.
+> Satellite maintenance is version-specific. Before an update, upgrade, restore, or repository change, confirm Satellite and RHEL versions, connected or disconnected architecture, and current applicable Red Hat documentation.
 
 ## Before You Begin
 
-Before updating, upgrading, restoring, or making a significant Satellite configuration change:
+Before significant maintenance:
 
-1. Confirm the maintenance window and organizational approval.
-2. Confirm the installed and target Satellite versions are supported.
-3. Confirm the Satellite base operating system version is supported.
-4. Determine whether the Satellite deployment is connected or disconnected.
-5. Verify required repositories for the installed Satellite version are enabled.
-6. Create and validate a current backup.
-7. Run the applicable `satellite-maintain` pre-check.
-8. Use a persistent terminal session, such as `tmux`, for long-running operations.
-9. Review current Red Hat documentation, release notes, and known issues for the installed and target versions.
-10. Preserve any custom certificates, custom templates, and configuration files required by the deployment.
+1. Confirm maintenance window and approval.
+2. Confirm installed and target Satellite versions, supported base OS, and deployment architecture.
+3. Verify required repositories.
+4. Create and validate a current backup.
+5. Run the applicable `satellite-maintain` pre-check.
+6. Use `tmux` for long-running work.
+7. Review current release notes, documentation, and known issues.
+8. Preserve custom certificates, templates, and configuration files.
 
 ```bash
-# Start a persistent shell session before a long-running operation
 tmux new -s satellite-maintenance
-
-# Reconnect to an existing session
 tmux attach -t satellite-maintenance
 ```
 
-## Health Checks and Service Management
+## Health Checks and Services
 
-Run health checks before and after significant maintenance.
+Run checks before and after significant maintenance.
 
 ```bash
-# Run Satellite health checks
 satellite-maintain health check
 
-# List Satellite-managed services
 satellite-maintain service list
-
-# Display Satellite service status
 satellite-maintain service status
-
-# Stop Satellite services
 satellite-maintain service stop
-
-# Start Satellite services
 satellite-maintain service start
-
-# Restart Satellite services
 satellite-maintain service restart
 ```
 
-{: .note }
-> Use service stop, start, and restart actions only as part of an approved troubleshooting, backup, recovery, or maintenance procedure.
+> Use service stop, start, and restart only under an approved troubleshooting, recovery, backup, or maintenance procedure.
 
-## Satellite Version and Repository Inspection
-
-Record the current environment before maintenance:
+## Version and Repository Inspection
 
 ```bash
-# Display installed Satellite packages
 rpm -qa | grep -E 'satellite|foreman|katello|pulp|candlepin'
-
-# Display the base operating system version
 cat /etc/redhat-release
 
-# Display enabled repositories
 subscription-manager repos --list-enabled
-
-# Search repositories available to the Satellite server
 subscription-manager repos --list | \
   grep -E 'baseos-rpms|appstream-rpms|satellite-|satellite-maintenance'
 
-# Display current Satellite maintenance-tool help
 satellite-maintain --help
 satellite-maintain update --help
 satellite-maintain upgrade --help
 ```
 
 {: .warning }
-> Do not enable repository IDs copied from a different RHEL or Satellite version. Confirm the exact repository IDs available to the local Satellite server before changing repository configuration.
->
-> Satellite Maintenance repository names differ by Satellite release, RHEL major version, architecture, and Extended Update Support status.
+> Do not enable repository IDs copied from another RHEL or Satellite version. Confirm IDs available to the local Satellite server first. Satellite Maintenance repository names vary by Satellite release, RHEL release, architecture, and Extended Update Support (EUS) status.
 
 ## Required Repository Enablement
 
-Use this reference when the Satellite server is missing required RHEL, Satellite, or Satellite Maintenance repositories.
+Use this only when required RHEL, Satellite, or Satellite Maintenance repositories are missing.
 
-> **Scope:** Satellite 6.16 is supported on RHEL 8 and RHEL 9. Confirm the installed Satellite version, RHEL version, architecture, and Extended Update Support (EUS) status before enabling repositories.
->
-> **Connected Satellite only:** These commands apply when the Satellite server registers directly to Red Hat CDN through `subscription-manager`. For disconnected Satellite deployments, follow the applicable disconnected-Satellite content import and repository procedures.
-
-First, inspect the repository IDs available to the Satellite server:
+> **Scope:** Satellite 6.16 supports RHEL 8 and RHEL 9. Confirm Satellite version, RHEL version, architecture, and EUS status.  
+> **Connected Satellite only:** These commands apply to Satellite registered directly to Red Hat CDN. Use the applicable disconnected-content import and repository procedure for disconnected deployments.
 
 ```bash
+# Inspect available IDs
 subscription-manager repos --list | \
   grep -E 'rhel-[0-9]+-for-x86_64-(baseos|appstream)-rpms|satellite'
-```
 
-Enable the required RHEL, Satellite, and Satellite Maintenance repositories:
-
-```bash
+# Enable matching repositories
 subscription-manager repos \
   --enable=rhel-<rhel_version>-for-x86_64-baseos-rpms \
   --enable=rhel-<rhel_version>-for-x86_64-appstream-rpms \
   --enable=satellite-<satellite_version>-for-rhel-<rhel_version>-x86_64-rpms \
   --enable=satellite-maintenance-<satellite_version>-for-rhel-<rhel_version>-x86_64-rpms
-```
 
-Example for a connected Satellite 6.16 server on RHEL 9 without Extended Update Support:
-
-```bash
+# Example: Satellite 6.16 on RHEL 9 without EUS
 subscription-manager repos \
   --enable=rhel-9-for-x86_64-baseos-rpms \
   --enable=rhel-9-for-x86_64-appstream-rpms \
   --enable=satellite-6.16-for-rhel-9-x86_64-rpms \
   --enable=satellite-maintenance-6.16-for-rhel-9-x86_64-rpms
-```
 
-If the Satellite server uses Extended Update Support, use the matching EUS Satellite Maintenance repository:
-
-```bash
+# Matching EUS Satellite Maintenance repository
 subscription-manager repos --enable \
   satellite-maintenance-<satellite_version>-eus-for-rhel-<rhel_version>-x86_64-rpms
-```
 
-Example for Satellite 6.16 on RHEL 9 with Extended Update Support:
-
-```bash
+# Example: Satellite 6.16 on RHEL 9 with EUS
 subscription-manager repos --enable \
   satellite-maintenance-6.16-eus-for-rhel-9-x86_64-rpms
-```
 
-Verify the enabled repositories:
-
-```bash
 subscription-manager repos --list-enabled
 dnf repolist
 ```
 
-### RHEL 8 Satellite Module Requirement
-
-Some RHEL 8 Satellite installation, cloning, or recovery procedures require the Satellite module to be enabled:
+Some RHEL 8 Satellite installation, cloning, or recovery procedures require:
 
 ```bash
 dnf module enable satellite:el8
 ```
 
-> **Important:** Enable `satellite:el8` only when the applicable Satellite installation, clone, restore, or upgrade procedure requires it. Do not use this command on RHEL 9.
-
-{: .warning }
-> Do not enable repository IDs copied from another Satellite release, RHEL major version, architecture, or EUS status.
+> Enable `satellite:el8` only when the applicable RHEL 8 installation, clone, restore, or upgrade procedure requires it; do not use it on RHEL 9.
 >
-> Confirm the exact repository IDs displayed by `subscription-manager repos --list` before enabling repositories. Use `satellite-maintain update check` or `satellite-maintain upgrade check` after enabling required maintenance repositories and before beginning a planned lifecycle action.
+> After repository changes, run `satellite-maintain update check` or `satellite-maintain upgrade check` before planned lifecycle actions.
 
-## Rebuilding or Re-Registering a Satellite Server
+## Rebuild or Re-Register a Satellite Server
 
-Use the current, version-specific Red Hat installation, clone, or restore procedure when rebuilding a Satellite server.
-
-For a connected Satellite server, registration and repository enablement commonly require:
-
-- The matching RHEL BaseOS repository
-- The matching RHEL AppStream repository
-- The matching Satellite repository
-- The matching Satellite Maintenance repository
-- Any applicable EUS repositories
-
-Example repository-inspection commands:
+Use the current version-specific Red Hat installation, clone, or restore procedure. Connected Satellite registration normally requires matching BaseOS, AppStream, Satellite, Satellite Maintenance, and applicable EUS repositories.
 
 ```bash
 subscription-manager identity
@@ -191,22 +129,21 @@ subscription-manager repos --list | \
 ```
 
 {: .warning }
-> Do not use a generic repository-enablement command as a rebuild procedure. Use the exact repository IDs and installation steps documented for the Satellite release, RHEL version, architecture, and connected or disconnected deployment model.
+> Do not treat a generic repository-enablement command as a rebuild procedure. Use the exact repository IDs and installation process for the Satellite release, RHEL version, architecture, and connected/disconnected model.
 
 ## Subscription Manifests
 
-A Subscription Manifest (`.zip`) carries Red Hat entitlements and CDN certificates from the Red Hat Hybrid Cloud Console into Satellite, allowing Satellite to synchronize entitled Red Hat repositories.
+A Subscription Manifest (`.zip`) carries Red Hat entitlements and CDN certificates from the Red Hat Hybrid Cloud Console into Satellite, enabling entitled repository synchronization.
 
-### Export a Manifest
+### Export
 
 1. Go to the [Red Hat Hybrid Cloud Console manifest page](https://console.redhat.com/subscriptions/manifests).
-2. Locate or create the manifest allocation for the applicable Red Hat Satellite version.
-3. Select the **ellipsis** (`⋮`) next to the manifest allocation.
-4. Select **Export**.
-5. Download the generated `.zip` file.
-6. Import the manifest into Satellite.
+2. Locate or create the allocation for the applicable Satellite version.
+3. Select the allocation ellipsis (`⋮`), then **Export**.
+4. Download the generated `.zip`.
+5. Import it into Satellite.
 
-### Import or Refresh a Manifest in Satellite
+### Import or Refresh
 
 **Web UI:**
 
@@ -214,297 +151,182 @@ A Subscription Manifest (`.zip`) carries Red Hat entitlements and CDN certificat
 Content → Subscriptions → Manage Manifest → Upload
 ```
 
-**Hammer CLI:**
+**Hammer:**
 
 ```bash
-# Import a manifest
 hammer subscription upload \
   --file ~/manifest.zip \
   --organization "<organization>"
 
-# Refresh after adding or renewing subscriptions
 hammer subscription refresh-manifest \
   --organization "<organization>"
 ```
 
 {: .warning }
-> Do not delete a production Satellite manifest as a routine troubleshooting step. Removing the manifest can remove entitlements from managed content hosts.
+> Do not delete a production manifest as routine troubleshooting. Removing it can remove managed-host entitlements.
 
 ## Content Views, Lifecycle Environments, and Activation Keys
 
-Satellite controls host content through Content Views, Lifecycle Environments, repository enablement, content overrides, and Activation Keys.
-
 | Component | Purpose |
 |---|---|
-| Content View | Curated set of repository content and package versions available to hosts. |
-| Lifecycle Environment | Promotion stage for Content Views, such as Library, Development, Test, or Production. |
-| Activation Key | Registration configuration that can associate hosts with subscriptions, repositories, lifecycle environments, and Content Views. |
+| Content View | Curated repository content and package versions available to hosts. |
+| Lifecycle Environment | Content View promotion stage, such as Library, Development, Test, or Production. |
+| Activation Key | Registration configuration for subscriptions, repositories, lifecycle environments, and Content Views. |
 | Content Override | Enables or disables repository content for a host or activation key. |
-| Content Credential | Stores a GPG key, SSL CA certificate, or other content-authentication material for repository validation. |
+| Content Credential | GPG key, SSL CA certificate, or other content-authentication material. |
 
-> **Note:** Activation Keys affect host configuration during registration. To change content access for an already registered host, review the assigned Content View, Lifecycle Environment, host settings, and applicable content overrides.
+> Activation Keys affect hosts at registration. For registered hosts, review assigned Content View, Lifecycle Environment, host settings, and content overrides before changing content access.
 
 ## Package Management on Satellite
 
-Satellite locks direct package management by default. Use `satellite-maintain packages` to install or update packages on Satellite Server or Capsule Server.
+Satellite locks direct package management by default. Use `satellite-maintain packages` for Satellite Server and Capsule Server packages.
 
 ```bash
-# Display package-management help
 satellite-maintain packages --help
-
-# Check for available package updates
 satellite-maintain packages check-update
 
-# Install an approved package
 satellite-maintain packages install <package-name>
-
-# Update one approved package
 satellite-maintain packages update <package-name>
-
-# Update multiple approved packages
 satellite-maintain packages update <package-name-1> <package-name-2>
-
-# Update all available packages
 satellite-maintain packages update
 ```
 
 {: .warning }
-> Running `satellite-maintain packages update` with no package names updates all available packages. Treat this as a planned maintenance action: confirm enabled repositories, review scope, confirm a current backup, and perform the work in an approved maintenance window.
+> `satellite-maintain packages update` with no package names updates all available packages. Confirm repositories, scope, current backup, and maintenance window. The command runs `satellite-installer` after installation or update and can restart services.
 >
-> `satellite-maintain packages` automatically runs `satellite-installer` after package installation or update. This can restart affected Satellite services.
+> Do not unlock package protection and use direct `dnf` as a routine workaround; this can create unsupported configuration inconsistencies.
 
-### Targeted Package Installation or Update Workflow
+### Targeted Package Workflow
 
 ```bash
-# Confirm required repositories are enabled
 subscription-manager repos --list-enabled
-
-# Run a Satellite health check
 satellite-maintain health check
-
-# Create or confirm a current offline backup
 satellite-maintain backup offline /path/to/backup-directory
 
-# Install or update an approved package
 satellite-maintain packages install <package-name>
 satellite-maintain packages update <package-name>
 
-# Validate Satellite after the package action
 satellite-maintain health check
 satellite-maintain service status
 ```
 
-{: .warning }
-> Do not unlock package protection and use direct `dnf` as a normal workaround. Red Hat documents direct package installation and updates with `dnf` as unsupported on Satellite and Capsule servers because it can create configuration inconsistencies.
-
 ## Back Up Satellite
 
-Create and validate a backup before a Satellite patch update, version upgrade, major configuration change, or other significant maintenance event.
-
-Satellite offline backups stop services and place Satellite into maintenance mode while the backup runs.
-
-### Offline Backup
+Back up and validate before patch updates, version upgrades, major configuration changes, or other significant maintenance. Offline backups stop services and place Satellite in maintenance mode.
 
 ```bash
-# Display supported offline-backup options for the installed version
 satellite-maintain backup offline --help
-
-# Create an offline backup
 satellite-maintain backup offline /path/to/backup-directory
-```
 
-By default, Satellite creates a `satellite-backup` directory beneath the supplied backup path. To preserve a specified directory name, use `--preserve-directory`.
-
-```bash
+# Preserve the supplied backup directory name
 satellite-maintain backup offline \
   --preserve-directory \
   /path/to/satellite-backup
-```
 
-### Incremental Backup
-
-```bash
-# Create an incremental backup based on an existing full backup
+# Incremental backup based on an existing full backup
 satellite-maintain backup offline \
   --incremental /path/to/full-backup \
   /path/to/backup-directory
 ```
 
 {: .warning }
-> Satellite backups can contain sensitive configuration and credential material, including certificates, keys, hostnames, and service configuration. Store backups in an approved protected location with appropriate access controls.
->
-> Verify backup completion and perform restoration testing according to the organization's recovery process.
+> Backups can contain sensitive configuration and credential material, including certificates, keys, hostnames, and service configuration. Store them in approved protected storage, verify completion, and test restoration under the organizational recovery process.
 
-### Backup Considerations
+### Backup and Restore Considerations
 
-- Back up to storage separate from the Satellite server whenever feasible.
-- Ensure sufficient space for PostgreSQL data, Pulp content, and configuration data.
-- Consider whether the backup should include Pulp content.
-- For large Pulp content, follow the current Red Hat backup, clone, and restore guidance.
-- Retain custom certificate source files and `/root/ssl-build` content when required by the deployment.
-- Define backup retention, protection, transfer, and restoration-test procedures.
+- Prefer storage separate from the Satellite server.
+- Ensure space for PostgreSQL, Pulp content, and configuration data.
+- Determine whether Pulp content must be included.
+- For large Pulp repositories, follow current backup, clone, and restore guidance.
+- Retain custom certificate sources and `/root/ssl-build` content when required.
+- Define retention, protection, transfer, and restoration-test procedures.
 
-### Restore Planning
-
-Use the restore procedure that matches the installed Satellite version, RHEL version, database configuration, backup type, and recovery architecture.
-
-Before restoring:
-
-1. Confirm the backup is complete and accessible.
-2. Confirm the recovery host meets the applicable Satellite installation requirements.
-3. Confirm Satellite and RHEL versions align with the backup and documented restore procedure.
-4. Confirm the recovery method applies to the connected or disconnected architecture.
-5. Review current version-specific Red Hat disaster-recovery guidance.
-6. Perform recovery actions only under an approved incident-response or recovery process.
+Before restoration, confirm backup completeness/accessibility, target-host prerequisites, matching Satellite and RHEL versions, applicable backup type, connected/disconnected architecture, and current disaster-recovery guidance.
 
 ```bash
-# Review locally available backup and restore command options
 satellite-maintain backup --help
 satellite-maintain restore --help
 ```
 
 ## Satellite Patch Updates
 
-Use `satellite-maintain update` for planned Satellite patch or z-stream updates within the same Satellite release.
+Use `satellite-maintain update` for planned patch or z-stream updates within the same Satellite release, for example `<version>.0` to `<version>.1`.
 
-Example: Satellite `<version>.0` to `<version>.1`.
-
-| Task | Primary Command |
+| Task | Command |
 |---|---|
-| Install an approved additional package | `satellite-maintain packages install <package-name>` |
-| Update one approved package | `satellite-maintain packages update <package-name>` |
+| Install/update approved package | `satellite-maintain packages install <package-name>` / `satellite-maintain packages update <package-name>` |
 | Update all available packages | `satellite-maintain packages update` |
-| Run Satellite patch-update readiness checks | `satellite-maintain update check` |
-| Apply a Satellite patch update | `satellite-maintain update run` |
-
-### Patch-Update Workflow
-
-#### 1. Confirm Repository Access and Backup
+| Patch-update pre-check | `satellite-maintain update check` |
+| Apply patch update | `satellite-maintain update run` |
 
 ```bash
-# Confirm required repositories are enabled
+# Prepare
 subscription-manager repos --list-enabled
-
-# Run a health check
 satellite-maintain health check
-
-# Create an offline backup
 satellite-maintain backup offline /path/to/backup-directory
-```
 
-#### 2. Run the Update Pre-Check
-
-```bash
+# Check and update
 satellite-maintain update check
-```
-
-Resolve reported errors before proceeding.
-
-> **Note:** On first use, `satellite-maintain` can prompt for Hammer administrative credentials and store the configuration in `/etc/foreman-maintain/foreman-maintain-hammer.yml`. Handle this file according to organizational credential-protection requirements.
-
-#### 3. Run the Update
-
-```bash
 satellite-maintain update run
-```
 
-If the update workflow directs a reboot, reboot the Satellite server:
-
-```bash
+# Reboot only when directed
 reboot
-```
 
-#### 4. Validate the Update
-
-```bash
-# Confirm Satellite health
+# Validate
 satellite-maintain health check
-
-# Confirm Satellite service status
 satellite-maintain service status
-
-# Review installed Satellite packages
 rpm -qa | grep -E 'satellite|foreman|katello|pulp|candlepin'
-```
 
-If the interactive session disconnects, review the Satellite installer log:
-
-```bash
+# If a session disconnects
 tail -F /var/log/foreman-installer/satellite.log
 ```
 
-{: .note }
-> Satellite patch updates can also update supported underlying RHEL packages. Follow the `satellite-maintain update` output and reboot only when prompted or required by the approved maintenance procedure.
+> On first use, `satellite-maintain` can request Hammer administrative credentials and store them in `/etc/foreman-maintain/foreman-maintain-hammer.yml`; handle that file according to credential-protection requirements.
+>
+> Patch updates can update supported RHEL packages. Follow `satellite-maintain` output and reboot only when directed or required by the approved procedure.
 
 ## Satellite Version Upgrades
 
-A version upgrade moves Satellite to a new supported release, such as Satellite `<source-version>` to Satellite `<target-version>`.
+A version upgrade moves Satellite to a new supported release, such as `<source-version>` to `<target-version>`.
 
 {: .warning }
-> A Satellite version upgrade is a planned change, not a routine patch action. Use the current Red Hat Satellite Upgrade Helper, release notes, upgrade documentation, and the approved organizational change process to generate version-specific instructions.
->
-> Do not assume that an upgrade command accepts a generic target-version argument. The exact upgrade path and command syntax depend on the source and target Satellite releases.
+> A version upgrade is a planned change, not a routine patch action. Use the current Upgrade Helper, release notes, version-specific documentation, and approved change process. Do not assume generic target-version syntax; commands and paths depend on source and target releases.
 
-### High-Level Upgrade Workflow
+### Upgrade Workflow
 
-1. Identify the current and target Satellite versions.
-2. Confirm the supported upgrade path.
-3. Review target-version release notes, prerequisites, and known issues.
-4. Confirm RHEL base operating system and database requirements.
-5. Confirm whether the deployment is connected or disconnected.
-6. Preserve custom certificates, certificate source files, and custom templates.
-7. Create and validate an offline backup or tested clone.
-8. Enable only the repositories specified for the target Satellite release.
-9. Run `satellite-maintain self-upgrade` when required by the version-specific upgrade procedure.
-10. Run the upgrade pre-check.
-11. Run the upgrade.
-12. Complete post-upgrade validation for Satellite services, content synchronization, Content Views, Capsules, templates, and integrations.
+1. Identify current and target versions and the supported path.
+2. Review prerequisites, release notes, and known issues.
+3. Confirm RHEL base OS, database, and connected/disconnected requirements.
+4. Preserve custom certificates, certificate source files, and templates.
+5. Create and validate an offline backup or tested clone.
+6. Enable only target-release repositories.
+7. Run `satellite-maintain self-upgrade` if required.
+8. Run the upgrade pre-check, then the upgrade.
+9. Validate services, synchronization, Content Views, Capsules, templates, and integrations.
 
-### Example Upgrade Command Pattern
-
-The Satellite 6.15 to 6.16 upgrade procedure uses the following command pattern after completing version-specific prerequisites:
+Example 6.15-to-6.16 command pattern:
 
 ```bash
-# Update the Satellite maintenance tool when required
 satellite-maintain self-upgrade
-
-# Run the version-specific upgrade pre-check
 satellite-maintain upgrade check
-
-# Run the version upgrade
 satellite-maintain upgrade run
-```
-
-If the upgrade workflow directs a reboot:
-
-```bash
 reboot
 ```
 
-### Post-Upgrade Validation
+Post-upgrade:
 
 ```bash
-# Run health checks
 satellite-maintain health check
-
-# Verify service status
 satellite-maintain service status
-
-# Confirm enabled repositories
 subscription-manager repos --list-enabled
-
-# Review the Satellite installer log
 tail -n 200 /var/log/foreman-installer/satellite.log
 ```
 
-{: .warning }
-> Before a major upgrade, review custom templates, custom certificates, DNS/DHCP integration, external database configuration, Capsule compatibility, Content View promotion requirements, and disconnected-content synchronization requirements.
+> Before major upgrades, review custom templates/certificates, DNS/DHCP integrations, external databases, Capsule compatibility, Content View promotions, and disconnected-content synchronization.
 
 ## Custom Repository GPG Content Credentials
 
-Use a Satellite Content Credential to associate a public GPG key with a custom repository or product.
-
-### Create a GPG Content Credential
+Use Content Credentials to associate public GPG keys with custom repositories or products.
 
 **Web UI:**
 
@@ -512,17 +334,15 @@ Use a Satellite Content Credential to associate a public GPG key with a custom r
 Content → Content Credentials → Create Content Credential
 ```
 
-Use the following values:
-
 | Field | Value |
 |---|---|
 | Name | `<custom-repository-gpg-key>` |
 | Type | `GPG Key` |
-| Content | Paste or upload the contents of `RPM-GPG-KEY-custom`. |
+| Content | Paste or upload `RPM-GPG-KEY-custom`. |
 
-Associate the Content Credential with the applicable custom product or repository, then publish and promote the updated Content View according to the local content-management process.
+Associate the credential with the product or repository, then publish and promote the updated Content View.
 
-**Hammer CLI example:**
+**Hammer:**
 
 ```bash
 hammer content-credentials create \
@@ -532,139 +352,83 @@ hammer content-credentials create \
   --path RPM-GPG-KEY-custom
 ```
 
-{: .note }
-> Red Hat content repositories already use the appropriate Red Hat GPG keys. Use custom Content Credentials for custom products, custom repositories, or other approved non-Red Hat content sources.
+> Red Hat repositories use appropriate Red Hat GPG keys. Use custom Content Credentials for custom products, custom repositories, or approved non-Red Hat content.
 
 ## Custom RPM Repositories Hosted by Satellite
 
-Use this procedure to create and manage a custom RPM repository in Satellite for internally managed software, such as Trellix endpoint-security packages.
+Use custom products and Yum repositories for internally managed software, such as Trellix endpoint-security RPMs.
 
-This section covers two related tasks:
+> Do not upload RPMs to a repository that synchronizes from an upstream URL. Use separate repositories for synchronized and manually uploaded content; synchronization can overwrite uploaded RPMs.
 
-1. Creating a custom Yum repository in Satellite and publishing it through a Content View.
-2. Configuring the Satellite server itself to consume the approved custom repository when Satellite requires an additional package.
+### Create Product and Repository
 
-{: .warning }
-> Do not upload RPMs to a custom repository that also synchronizes content from an upstream URL.
->
-> Use one repository for synchronized upstream content and a separate repository for manually uploaded RPMs. Uploading content to a repository with an Upstream URL can result in the uploaded content being overwritten during synchronization.
-
-### Create a Custom Product and Yum Repository
-
-Create a custom product for the software vendor or application family.
-
-**Satellite Web UI:**
+**Web UI:**
 
 ```text
 Content → Products → Create Product
-```
-
-Example product values:
-
-| Field | Example Value |
-|---|---|
-| Name | `Trellix` |
-| Label | Auto-generated or organization-approved label |
-| GPG Key | Select the applicable custom GPG Content Credential, if used |
-| Description | `Trellix endpoint-security RPM content` |
-
-Create a custom Yum repository within the product:
-
-```text
 Content → Products → Trellix → New Repository
 ```
 
-Example repository values:
+| Product field | Example |
+|---|---|
+| Name | `Trellix` |
+| Label | Auto-generated or organization-approved. |
+| GPG Key | Applicable custom GPG Content Credential. |
+| Description | `Trellix endpoint-security RPM content` |
 
-| Field | Example Value |
+| Repository field | Example |
 |---|---|
 | Name | `Trellix for RHEL 8 and 9` |
-| Label | Auto-generated or organization-approved label |
 | Type | `yum` |
-| Upstream URL | Leave blank when manually uploading RPMs |
-| Verify SSL | Enable when synchronizing from an HTTPS upstream source |
-| GPG Key | Select the approved Trellix or organizational signing key |
-| Download Policy | Follow organizational content-management policy |
+| Upstream URL | Blank for uploaded RPMs. |
+| Verify SSL | Enable for HTTPS synchronization. |
+| GPG Key | Approved Trellix or organizational signing key. |
+| Download Policy | Follow organizational policy. |
 
-> **Note:** Use separate repositories when packages differ by RHEL major version, architecture, or product release. For example, create separate repositories for RHEL 8 and RHEL 9 when Trellix provides different RPM builds or dependencies.
+> Use separate repositories when RPMs differ by RHEL major version, architecture, or product release.
 
-### Upload Custom RPM Content
+### Upload and Verify RPMs
 
-Upload vendor-provided or internally signed RPMs only after validating package origin, signature, version, architecture, dependencies, and approval status.
+Validate origin, signature, version, architecture, dependencies, and approval before upload.
 
-**Satellite Web UI:**
+**Web UI:**
 
 ```text
 Content → Products → Trellix → Repositories → <repository> → Upload Package
 ```
 
-**Hammer CLI:**
+**Hammer:**
 
 ```bash
-# Identify the custom repository
 hammer repository list \
   --organization "<organization>" \
   --product "Trellix"
 
-# Upload an RPM to the selected custom repository
 hammer repository upload-content \
   --id <repository-id> \
   --path /path/to/<package>.rpm
+
+hammer repository info --id <repository-id>
 ```
 
-Verify that the RPM appears in the repository:
-
-```bash
-hammer repository info \
-  --id <repository-id>
-```
-
-### Add the Repository to a Content View
-
-A custom repository is not available to hosts until it is included in a Content View that is published and promoted to the intended Lifecycle Environment.
-
-**Satellite Web UI:**
+### Publish Through a Content View
 
 ```text
 Content → Lifecycle → Content Views → <content-view> → Yum Content → Add Repository
-```
-
-Add the Trellix repository, then publish a new Content View version:
-
-```text
 Content → Lifecycle → Content Views → <content-view> → Publish New Version
-```
-
-Promote the published version to the required Lifecycle Environment:
-
-```text
 Content → Lifecycle → Content Views → <content-view> → Versions → Promote
 ```
 
 {: .important }
-> A package is available to a consuming host only when:
->
-> 1. The repository is included in the assigned Content View.
-> 2. The Content View version has been published.
-> 3. The Content View version has been promoted to the host's Lifecycle Environment.
-> 4. The repository is enabled through the applicable content override or host configuration.
-> 5. The host can access the resulting Satellite content path.
+> A host consumes a package only when the repository is in its assigned Content View, a version is published and promoted to its Lifecycle Environment, the repository is enabled through appropriate host configuration or override, and the host can access the Satellite content path.
 
-### Configure the Satellite Server to Consume the Custom Repository
+### Configure Satellite to Consume Custom Content
 
-If the Satellite server itself requires a package from the custom repository, configure an approved local `.repo` file that points to the repository published by Satellite.
-
-Do not edit `/etc/yum.repos.d/redhat.repo`.
-
-Create a dedicated repository file:
+If Satellite requires a custom-repository package, create an approved local `.repo` file pointing to the Satellite-published repository. Do not modify `redhat.repo`.
 
 ```bash
 vi /etc/yum.repos.d/trellix.repo
 ```
-
-Use the repository URL generated for the applicable organization, Lifecycle Environment, Content View, product, and repository.
-
-Example:
 
 ```ini
 [trellix]
@@ -676,9 +440,7 @@ gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-trellix
 sslverify=1
 ```
 
-If the Satellite content path requires a client identity certificate, use the organization-approved certificate and key configuration. Do not copy certificate paths from another host without validating that they apply to the Satellite server.
-
-Verify that the Satellite server can see the custom repository and intended package:
+If the path requires a client identity certificate, use the approved certificate/key configuration. Do not copy paths from another host without validation.
 
 ```bash
 dnf repolist --all
@@ -687,106 +449,61 @@ dnf list --available '<trellix-package>*'
 dnf repoquery --repo=trellix '<trellix-package>*'
 ```
 
-### Install Trellix on the Satellite Server
+### Install or Update Custom Software on Satellite
 
-Use `satellite-maintain packages install`, not direct `dnf install`, when installing the approved Trellix package on Satellite.
+Use `satellite-maintain packages`, not direct `dnf`.
 
 ```bash
-# Confirm the package is available from the approved custom repository
+# Install
 dnf repoquery --repo=trellix '<trellix-package>*'
-
-# Install the approved package through Satellite maintenance tooling
 satellite-maintain packages install <trellix-package>
-
-# Confirm package installation
 rpm -qi <trellix-package>
-
-# Confirm Satellite health and service status
 satellite-maintain health check
 satellite-maintain service status
-```
 
-{: .warning }
-> `satellite-maintain packages install` runs `satellite-installer` automatically after package installation. The installer can restart affected services.
->
-> Install Trellix or other third-party software on Satellite only when the package is approved, compatible with the installed Satellite and RHEL versions, and tested through the applicable change-management process.
-
-### Update Trellix Content and Packages
-
-When a new Trellix RPM is approved:
-
-1. Upload the package to the appropriate custom repository.
-2. Add or confirm the package in the applicable Content View.
-3. Publish a new Content View version.
-4. Promote the Content View version through required Lifecycle Environments.
-5. Confirm the Satellite server can see the approved package version.
-6. Update the Satellite server through `satellite-maintain packages update`.
-
-```bash
-# Display available updates for the package
+# Update
 dnf list --available '<trellix-package>*'
 dnf repoquery --repo=trellix '<trellix-package>*'
-
-# Update the approved package through Satellite maintenance tooling
 satellite-maintain packages update <trellix-package>
-
-# Verify the installed version
 rpm -q <trellix-package>
-
-# Validate Satellite
 satellite-maintain health check
 satellite-maintain service status
 ```
+
+> `satellite-maintain packages install` runs `satellite-installer` and can restart services. Install third-party software only when approved, compatible with installed Satellite/RHEL versions, and tested through change management.
+
+For approved new content: upload RPM, add/confirm it in the Content View, publish, promote, confirm Satellite visibility, and update through `satellite-maintain packages update`.
 
 ### Custom Repository Troubleshooting
 
 ```bash
-# Confirm the local repository definition
 cat /etc/yum.repos.d/trellix.repo
-
-# List enabled and disabled repositories
 dnf repolist --all
-
-# Display detailed repository configuration
 dnf repoinfo trellix
-
-# Clear cached metadata after repository or Content View changes
 dnf clean all
 dnf makecache
-
-# Confirm the package is visible
 dnf list --available '<trellix-package>*'
 dnf repoquery --repo=trellix '<trellix-package>*'
-
-# Review recent Satellite installer activity after package installation
 tail -n 200 /var/log/foreman-installer/satellite.log
 ```
 
-> **Note:** If the package is visible in the Satellite Web UI but unavailable through DNF on the Satellite server, verify the Content View assignment, Lifecycle Environment, repository enablement, published/promoted Content View version, repository URL, GPG key, TLS certificate validation, and any required client identity configuration.
+> If RPMs appear in the Web UI but not through DNF, verify Content View assignment, Lifecycle Environment, repository enablement, published/promoted version, repository URL, GPG key, TLS validation, and required client identity configuration.
 
 ## Maintenance Quick Reference
 
 | Task | Command |
 |---|---|
-| Run health checks | `satellite-maintain health check` |
-| List Satellite services | `satellite-maintain service list` |
-| Check service status | `satellite-maintain service status` |
-| Start services | `satellite-maintain service start` |
-| Stop services | `satellite-maintain service stop` |
-| Restart services | `satellite-maintain service restart` |
-| View offline-backup options | `satellite-maintain backup offline --help` |
-| Create an offline backup | `satellite-maintain backup offline /path/to/backup-directory` |
-| Create an incremental backup | `satellite-maintain backup offline --incremental <full-backup> <destination>` |
-| Check available package updates | `satellite-maintain packages check-update` |
-| Install an approved package | `satellite-maintain packages install <package-name>` |
-| Update an approved package | `satellite-maintain packages update <package-name>` |
-| Update all available packages | `satellite-maintain packages update` |
-| Run patch-update pre-check | `satellite-maintain update check` |
-| Run a Satellite patch update | `satellite-maintain update run` |
-| Update the maintenance tool when required | `satellite-maintain self-upgrade` |
-| Run version-upgrade pre-check | `satellite-maintain upgrade check` |
-| Run a version upgrade | `satellite-maintain upgrade run` |
-| List available maintenance backups | `authselect backup-list` |
+| Health check | `satellite-maintain health check` |
+| List/status/start/stop/restart services | `satellite-maintain service list`; `satellite-maintain service status`; `satellite-maintain service start`; `satellite-maintain service stop`; `satellite-maintain service restart` |
+| View/create offline backup | `satellite-maintain backup offline --help`; `satellite-maintain backup offline /path/to/backup-directory` |
+| Create incremental backup | `satellite-maintain backup offline --incremental <full-backup> <destination>` |
+| View package updates | `satellite-maintain packages check-update` |
+| Install/update package(s) | `satellite-maintain packages install <package-name>`; `satellite-maintain packages update <package-name>` |
+| Update all packages | `satellite-maintain packages update` |
+| Patch-update check/run | `satellite-maintain update check`; `satellite-maintain update run` |
+| Update maintenance tool when required | `satellite-maintain self-upgrade` |
+| Version-upgrade check/run | `satellite-maintain upgrade check`; `satellite-maintain upgrade run` |
+| View backup/restore options | `satellite-maintain backup --help`; `satellite-maintain restore --help` |
 
 ## References
 
