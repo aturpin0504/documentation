@@ -10,24 +10,21 @@ nav_order: 10
 
 Use `journalctl` for systemd journal queries and `rsyslog` for configured text logs and remote forwarding.
 
-> **Scope:** RHEL 8–10 systems.
->
+> **Scope:** RHEL 8–10 systems.  
 > **Administrative workflow:** Run configuration changes from the root shell after `sudo -i`.
 
-## Logging Services
+## Logging Services and Locations
 
 | Service | Purpose |
 |---|---|
 | `systemd-journald` | Collects kernel, boot, service, syslog, and daemon `stdout`/`stderr` messages. |
-| `rsyslog` | Processes journal/syslog messages, writes configured text logs under `/var/log`, and can forward logs remotely. |
+| `rsyslog` | Processes journal/syslog messages, writes configured `/var/log` text logs, and can forward logs remotely. |
 
-> **Note:** `journalctl` is available whether or not `rsyslog` is installed. Files such as `/var/log/messages` and `/var/log/secure` exist only when `rsyslog` is installed and configured to write them.
+> `journalctl` is available whether or not `rsyslog` is installed. `/var/log/messages`, `/var/log/secure`, and similar text logs exist only when `rsyslog` or another configured service writes them.
 
-## Common Log Locations
-
-| Log Location | Contents |
+| Location | Contents |
 |---|---|
-| Journal | Query with `journalctl`; persistent only when configured. |
+| Journal | Query with `journalctl`; retained across reboot only when configured persistently. |
 | `/var/log/messages` | General system messages when written by `rsyslog`. |
 | `/var/log/secure` | Authentication and authorization messages when written by `rsyslog`. |
 | `/var/log/cron` | Cron messages when written by `rsyslog`. |
@@ -38,68 +35,44 @@ Use `journalctl` for systemd journal queries and `rsyslog` for configured text l
 ## View and Monitor Logs
 
 ```bash
-# View a file with a pager
 less /var/log/messages
-
-# Show the last 20 lines
 tail -n 20 /var/log/secure
-
-# Follow a log file by name after rotation
 tail -F /var/log/messages
-
-# Search a log file
 grep "Failed password" /var/log/secure
 
-# Write a test syslog message
 logger "Maintenance task completed"
-
-# Write a message with facility and priority
 logger -p user.notice "Custom application status message"
 ```
 
-## `journalctl` Quick Reference
+Use `tail -F`, rather than `tail -f`, when a text log can rotate.
+
+## `journalctl`
 
 | Task | Command |
 |---|---|
-| View all available journal entries | `journalctl` |
-| View current-boot entries | `journalctl -b` |
-| View previous-boot entries | `journalctl -b -1` |
+| View all available entries | `journalctl` |
+| Current or previous boot | `journalctl -b`; `journalctl -b -1` |
 | Follow new entries | `journalctl -f` |
-| View service logs for the current boot | `journalctl -u <unit> -b` |
-| Follow service logs | `journalctl -u <unit> -f` |
-| Show the last entries | `journalctl -n <number>` |
-| Show error-level entries and higher | `journalctl -p err` |
-| Show kernel messages | `journalctl -k` |
+| View or follow a unit | `journalctl -u <unit> -b`; `journalctl -u <unit> -f` |
+| Show final entries | `journalctl -n <number>` |
+| Errors and higher | `journalctl -p err` |
+| Kernel messages | `journalctl -k` |
 | Filter by time | `journalctl --since "<time>" --until "<time>"` |
-| Show journal disk usage | `journalctl --disk-usage` |
+| Show journal disk use | `journalctl --disk-usage` |
 | List retained boots | `journalctl --list-boots` |
-| Display detailed fields | `journalctl -o verbose` |
-| Display JSON output | `journalctl -o json` |
-
-Examples:
+| Verbose or JSON output | `journalctl -o verbose`; `journalctl -o json` |
 
 ```bash
-# Current-boot errors
 journalctl -b -p err
-
-# SSH service logs for the last hour
 journalctl -u sshd.service --since "1 hour ago"
-
-# Kernel messages from the current boot
 journalctl -k -b
-
-# Logs between two times
 journalctl --since "2026-12-04 09:00:00" --until "2026-12-04 15:00:00"
-
-# Follow a service while troubleshooting
 journalctl -u httpd.service -f
 ```
 
-## Persistent Journal Storage
+## Persistent Journal Storage and Retention
 
-By default, the journal is stored under `/run/log/journal` and is removed at reboot. Configure persistent storage to retain logs under `/var/log/journal`.
-
-Create a drop-in instead of editing `/etc/systemd/journald.conf` directly:
+The default journal location is `/run/log/journal`, which is removed at reboot. Configure persistent storage under `/var/log/journal` with a drop-in rather than editing `/etc/systemd/journald.conf` directly.
 
 ```bash
 mkdir -p /etc/systemd/journald.conf.d
@@ -111,19 +84,13 @@ EOF
 
 systemctl restart systemd-journald
 journalctl --flush
-```
 
-Verify persistent storage:
-
-```bash
 ls -ldZ /var/log/journal
 journalctl --disk-usage
 journalctl --list-boots
 ```
 
-> **Note:** Do not normally set ownership, mode, or SELinux labels on `/var/log/journal` manually. `systemd-journald` creates and manages the directory when persistent storage is enabled.
-
-### Journal Retention
+> Do not normally set ownership, mode, or SELinux labels on `/var/log/journal` manually. `systemd-journald` creates and manages it.
 
 ```bash
 # Rotate active journal files
@@ -132,16 +99,16 @@ journalctl --rotate
 # Remove archived journals older than seven days
 journalctl --vacuum-time=7d
 
-# Reduce archived journals to 500 MB or less
+# Limit archived journals to 500 MB
 journalctl --vacuum-size=500M
 ```
 
 {: .warning }
-> Journal cleanup removes retained log data. Follow the approved retention baseline and preserve required records before using `--vacuum-time` or `--vacuum-size`.
+> Journal vacuum operations remove retained data. Follow approved retention requirements and preserve required records before using `--vacuum-time` or `--vacuum-size`.
 
 ## `rsyslog` Configuration
 
-`rsyslog` rules use this format:
+`rsyslog` rules use:
 
 ```text
 facility.priority    destination
@@ -155,24 +122,26 @@ authpriv.*    /var/log/secure
 
 | Location | Purpose |
 |---|---|
-| `/etc/rsyslog.conf` | Main configuration file. |
-| `/etc/rsyslog.d/` | Local drop-in configuration directory. |
+| `/etc/rsyslog.conf` | Main configuration. |
+| `/etc/rsyslog.d/` | Local drop-in configuration. |
 
-> **Note:** In an `rsyslog` selector, `*` means all values for that field.
->
-> - `authpriv.*` matches messages from the `authpriv` facility at **all priorities**.
-> - `*.warning` matches messages from **all facilities** at `warning` priority and higher.
+In selectors, `*` means all values for that field:
 
-### Common Facilities and Priorities
+- `authpriv.*` matches all priorities from `authpriv`.
+- `*.warning` matches `warning` and more-severe messages from all facilities.
+- `local1.err` matches `err`, `crit`, `alert`, and `emerg`.
+- `local1.=err` matches only `err`.
 
-| Facility | Typical Use |
+### Facilities and Priorities
+
+| Facility | Typical use |
 |---|---|
-| `auth` / `authpriv` | Authentication and authorization messages. |
+| `auth` / `authpriv` | Authentication and authorization. |
 | `cron` | Cron messages. |
-| `daemon` | Generic daemon messages. |
+| `daemon` | Generic daemons. |
 | `kern` | Kernel messages. |
-| `mail` | Mail-service messages. |
-| `local0`–`local7` | Custom application or organizational facilities. |
+| `mail` | Mail services. |
+| `local0`–`local7` | Custom applications or organizational use. |
 
 | Priority | Meaning |
 |---|---|
@@ -183,42 +152,36 @@ authpriv.*    /var/log/secure
 | `warning` | Warning condition. |
 | `notice` | Normal but significant condition. |
 | `info` | Informational message. |
-| `debug` | Debug-level detail. |
+| `debug` | Debug detail. |
 
-A priority selector includes the specified priority and more-severe priorities. For example, `local1.err` matches `err`, `crit`, `alert`, and `emerg`. Use `local1.=err` to match only `err`.
+### Destinations
 
-### `rsyslog` Destinations
-
-| Destination Type | Example | Purpose |
+| Destination | Example | Purpose |
 |---|---|---|
-| Local log file | `/var/log/custom.log` | Write matching messages to a local file. |
-| Remote syslog server over UDP | `@logserver.example.internal:514` | Forward messages using UDP. Faster, but messages can be lost. |
-| Remote syslog server over TCP | `@@logserver.example.internal:514` | Forward messages using TCP. Use when more reliable delivery is required. |
-| Remote syslog server over TLS | Organization-specific TLS action configuration | Forward messages using encrypted TCP. Use the approved centralized logging configuration. |
-| User terminal | `root` | Send matching messages to a logged-in user. |
-| All logged-in users | `*` | Send matching messages to all logged-in users. |
+| Local file | `/var/log/custom.log` | Write matching messages locally. |
+| UDP remote server | `@logserver.example.internal:514` | Faster but can lose messages. |
+| TCP remote server | `@@logserver.example.internal:514` | More reliable delivery. |
+| TLS remote server | Organization-specific TLS action | Encrypted TCP forwarding through approved configuration. |
+| User terminal | `root` | Send to a logged-in user. |
+| All user terminals | `*` | Send to all logged-in users. |
 
-> **Note:** In a destination, a single `@` indicates UDP and a double `@@` indicates TCP.
->
-> Use the approved remote logging architecture for transport, port, certificate, authentication, firewall, queueing, and retention settings. Prefer TCP or TLS when message integrity or confidentiality is required.
+> A single `@` uses UDP; `@@` uses TCP. Use approved centralized-logging settings for transport, ports, certificates, authentication, firewalls, queueing, and retention. Prefer TCP or TLS when integrity or confidentiality is required.
 
-### `rsyslog` Examples
+### Examples and Validation
 
 ```rsyslog
-# Write authentication messages to a local log
+# Authentication log
 authpriv.*    /var/log/secure
 
-# Write local application errors to a custom log
+# Application errors
 local1.err    /var/log/custom.log
 
-# Write all warning-level and more-severe messages to a custom log
+# Warnings and higher
 *.warning     /var/log/warnings.log
 
-# Forward local0 messages to a remote server over TCP
+# Forward local0 messages over TCP
 local0.*      @@logserver.example.internal:514
 ```
-
-Validate the configuration before restarting `rsyslog`:
 
 ```bash
 rsyslogd -N 1
@@ -227,7 +190,7 @@ systemctl status rsyslog
 ```
 
 {: .warning }
-> Validate remote logging destinations, transport, TLS requirements, firewall rules, and retention requirements through the approved logging architecture. Do not use an unencrypted or unauthenticated forwarding configuration unless explicitly authorized.
+> Validate remote destinations, transport, TLS, firewall, and retention requirements through the approved logging architecture. Do not use unencrypted or unauthenticated forwarding unless explicitly authorized.
 
 ## Log Rotation
 
@@ -235,10 +198,8 @@ systemctl status rsyslog
 
 | Location | Purpose |
 |---|---|
-| `/etc/logrotate.conf` | Main configuration file. |
-| `/etc/logrotate.d/` | Service-specific rotation policies. |
-
-Example custom policy:
+| `/etc/logrotate.conf` | Main configuration. |
+| `/etc/logrotate.d/` | Service-specific policies. |
 
 ```conf
 /var/log/custom.log {
@@ -251,46 +212,35 @@ Example custom policy:
 }
 ```
 
-Test without changing files:
-
 ```bash
+# Test without changing files
 logrotate -d /etc/logrotate.conf
-```
 
-Force rotation only when authorized:
-
-```bash
+# Force rotation only when authorized
 logrotate -f /etc/logrotate.conf
 ```
 
-## Troubleshooting Sequence
+## Troubleshooting
 
 ```bash
-# Check journald and rsyslog service state
 systemctl status systemd-journald
 systemctl status rsyslog
 
-# Review current-boot errors
 journalctl -b -p err
-
-# Review one service
 journalctl -u <unit> -b --no-pager -n 100
-
-# Check journal storage use
 journalctl --disk-usage
 
-# Validate rsyslog configuration before restarting
 rsyslogd -N 1
 ```
 
 ## Important Tips
 
-- Use `journalctl` first for service, boot, kernel, and systemd troubleshooting.
-- Use `tail -F` for text logs that can rotate.
-- Treat `/var/log/messages`, `/var/log/secure`, and similar files as rsyslog-dependent.
-- Configure persistent journaling when reboot-to-reboot journal retention is required.
-- Validate `rsyslog` syntax with `rsyslogd -N 1` before restarting the service.
-- Test `logrotate` with `-d` before forcing rotation.
+- Start service, boot, kernel, and systemd troubleshooting with `journalctl`.
+- Use `tail -F` for rotating text logs.
+- Treat `/var/log/messages`, `/var/log/secure`, and similar paths as `rsyslog`-dependent.
+- Enable persistent journaling when reboot-to-reboot retention is required.
+- Validate `rsyslog` with `rsyslogd -N 1` before restarting it.
+- Test `logrotate` with `-d` before using `-f`.
 - Follow approved retention, protection, and centralized-logging requirements.
 - Audit logging is covered separately.
 
