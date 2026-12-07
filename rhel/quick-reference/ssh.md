@@ -8,48 +8,35 @@ nav_order: 15
 
 # SSH Management and Hardening
 
-SSH service management, server hardening, key authentication, alternate ports, troubleshooting, and SFTP.
+SSH service management, hardening, key authentication, alternate ports, troubleshooting, and SFTP.
 
-> **Scope:** RHEL 8–10 systems.
->
-> **Administrative workflow:** Run server configuration changes from the root shell after `sudo -i`.
->
-> **Authentication:** Validate approved key, smart-card, GSSAPI, and password-authentication methods before changing SSH policy.
+> **Scope:** RHEL 8–10 systems.  
+> **Administrative workflow:** Run server configuration changes from the root shell after `sudo -i`.  
+> **Authentication:** Validate approved key, smart-card, GSSAPI, and password methods before changing SSH policy.
 
 ## SSH Service Management
 
 ```bash
-# Check SSH service status
 systemctl status sshd
-
-# Start and enable SSH
 systemctl enable --now sshd
-
-# Reload SSH configuration
 systemctl reload sshd
-
-# Restart SSH when required
 systemctl restart sshd
-
-# Review current-boot SSH logs
 journalctl -u sshd -b
 ```
 
-> **Note:** Use `reload` for supported configuration changes. Restart `sshd` when required by the change, such as after changing the listening port.
+> Use `reload` for supported configuration changes. Restart `sshd` when required, such as after a listening-port change.
 
-## SSH Configuration and Key Locations
+## Configuration and Key Locations
 
 | Location | Purpose |
 |---|---|
 | `/etc/ssh/sshd_config` | Main SSH server configuration. |
-| `/etc/ssh/sshd_config.d/*.conf` | Locally managed server drop-in configuration. |
-| `/etc/ssh/ssh_config` | System-wide SSH client configuration. |
+| `/etc/ssh/sshd_config.d/*.conf` | Local server drop-ins. |
+| `/etc/ssh/ssh_config` | System-wide client configuration. |
 | `~/.ssh/` | Per-user SSH directory. |
-| `~/.ssh/authorized_keys` | Public keys authorized for login. |
-| `~/.ssh/config` | Per-user SSH client configuration. |
-| `~/.ssh/known_hosts` | Previously accepted server host keys. |
-
-Verify expected ownership, permissions, and SELinux context after copying, restoring, or replacing SSH files:
+| `~/.ssh/authorized_keys` | Authorized login public keys. |
+| `~/.ssh/config` | Per-user client configuration. |
+| `~/.ssh/known_hosts` | Accepted server host keys. |
 
 ```bash
 ls -lZ /etc/ssh/sshd_config /etc/ssh/sshd_config.d
@@ -57,17 +44,15 @@ matchpathcon /etc/ssh/sshd_config
 restorecon -RFv /etc/ssh
 ```
 
-> **Note:** Editing an existing file in place normally preserves metadata. Use `restorecon`, not `chcon`, when correcting SSH-related SELinux contexts.
+> Editing an existing file normally preserves metadata. Use `restorecon`, not `chcon`, to correct SSH-related SELinux labels.
 
 ## SSH Server Configuration
 
-Use a drop-in file for locally managed SSH settings:
+Use a local drop-in:
 
 ```bash
 vi /etc/ssh/sshd_config.d/60-local-hardening.conf
 ```
-
-Example:
 
 ```ini
 # /etc/ssh/sshd_config.d/60-local-hardening.conf
@@ -81,19 +66,16 @@ ClientAliveCountMax 3
 
 | Option | Purpose |
 |---|---|
-| `Port` | SSH listening port; default is `22`. |
-| `PermitRootLogin` | Controls direct root SSH login. |
-| `PasswordAuthentication` | Controls password authentication. |
-| `KbdInteractiveAuthentication` | Controls keyboard-interactive PAM authentication. |
-| `PubkeyAuthentication` | Controls SSH public-key authentication. |
-| `AllowUsers` | Space-separated SSH user allowlist. |
-| `AllowGroups` | Space-separated SSH group allowlist. |
-| `DenyUsers` | Space-separated SSH user denylist. |
-| `GSSAPIAuthentication` | Controls Kerberos/GSSAPI authentication. |
-| `ClientAliveInterval` | Interval between server keepalive messages. |
-| `ClientAliveCountMax` | Number of unanswered keepalives before disconnect. |
-
-Validate before applying:
+| `Port` | Listening port; default `22`. |
+| `PermitRootLogin` | Direct root SSH login. |
+| `PasswordAuthentication` | Password authentication. |
+| `KbdInteractiveAuthentication` | Keyboard-interactive PAM authentication. |
+| `PubkeyAuthentication` | Public-key authentication. |
+| `AllowUsers` / `AllowGroups` | Space-separated user/group allowlists. |
+| `DenyUsers` / `DenyGroups` | Space-separated user/group denylists. |
+| `GSSAPIAuthentication` | Kerberos/GSSAPI authentication. |
+| `ClientAliveInterval` | Server keepalive interval. |
+| `ClientAliveCountMax` | Unanswered keepalives before disconnect. |
 
 ```bash
 sshd -t
@@ -101,19 +83,17 @@ systemctl reload sshd
 ```
 
 {: .warning }
-> Keep an existing SSH session open while changing SSH configuration. Test a new connection before closing the original session.
+> Keep an existing SSH session open and test a new connection before ending it.
 >
-> Do not disable `PasswordAuthentication` or `KbdInteractiveAuthentication` until approved alternate authentication methods, such as SSH public keys, smart cards, or GSSAPI, have been tested.
+> Do not disable `PasswordAuthentication` or `KbdInteractiveAuthentication` until approved public-key, smart-card, GSSAPI, or other alternate authentication methods are tested.
 
 ## Login Banners
 
 | File | Purpose |
 |---|---|
-| `/etc/motd` | Message displayed after shell login. |
+| `/etc/motd` | Message after shell login. |
 | `/etc/issue` | Console-login banner. |
-| `/etc/issue.net` | Network-login banner when configured with the SSH `Banner` directive. |
-
-Enable an SSH banner:
+| `/etc/issue.net` | Network-login banner when configured with `Banner`. |
 
 ```bash
 vi /etc/ssh/sshd_config.d/60-login-banner.conf
@@ -123,16 +103,12 @@ vi /etc/ssh/sshd_config.d/60-login-banner.conf
 Banner /etc/issue.net
 ```
 
-Validate and reload:
-
 ```bash
 sshd -t
 systemctl reload sshd
 ```
 
 ## Change the SSH Port
-
-Configure the new port:
 
 ```bash
 vi /etc/ssh/sshd_config.d/60-port.conf
@@ -142,189 +118,153 @@ vi /etc/ssh/sshd_config.d/60-port.conf
 Port 2022
 ```
 
-Label the port for SELinux and allow it through the firewall:
-
 ```bash
-# Add the SELinux port label
+# SELinux port label; use -m when the port already has another label
 semanage port -a -t ssh_port_t -p tcp 2022
-
-# If the port already has a different SELinux label, modify it
 semanage port -m -t ssh_port_t -p tcp 2022
 
-# Allow the port through firewalld
+# Firewall and SSH service
 firewall-cmd --add-port=2022/tcp --permanent
 firewall-cmd --reload
-
-# Validate and restart SSH
 sshd -t
 systemctl restart sshd
-```
 
-Verify the listener:
-
-```bash
+# Verify listener
 ss -ltnp '( sport = :2022 )'
 ```
 
 {: .warning }
 > Keep at least two SSH sessions open and test the new port before closing existing sessions.
 
-## Manual SSH Public-Key Installation
+## Manual Public-Key Installation
 
-Perform user SSH key setup as the target user when possible.
+Perform setup as the target user when possible.
 
 ```bash
-# Create the SSH directory
 mkdir -p ~/.ssh
 chmod 0700 ~/.ssh
 
-# Add one complete public key on one line
+# Add one complete public key per line
 vi ~/.ssh/authorized_keys
-
-# Restrict the authorized key file
 chmod 0600 ~/.ssh/authorized_keys
 
-# Restore the expected SELinux context
 restorecon -RFv ~/.ssh
-```
 
-Verify:
-
-```bash
 ls -ldZ ~/.ssh
 ls -lZ ~/.ssh/authorized_keys
 ```
 
-| Item | Recommended Mode |
+| Item | Recommended mode |
 |---|---|
 | `~/.ssh/` | `0700` |
 | `~/.ssh/authorized_keys` | `0600` |
 
-> **Note:** The target user's home directory, `.ssh` directory, and `authorized_keys` file must not be writable by untrusted users. SSH can reject key authentication when ownership, mode, or SELinux context is incorrect.
+> The home directory, `.ssh`, and `authorized_keys` must not be writable by untrusted users. SSH can reject key authentication when ownership, mode, or SELinux context is incorrect.
 
-### Active Directory User Accounts
-
-For an AD user, first verify the identity and configured home directory:
+### Active Directory Users
 
 ```bash
 getent passwd 'jdoe@ad.example.com'
 ```
 
-Install the public key in the home directory returned by `getent passwd`, using the AD account's ownership and policy-defined SELinux context.
+Install keys in the home directory returned by `getent passwd`, using AD-account ownership and policy-defined SELinux context.
 
-> **Note:** Manage AD user status and group membership in Active Directory. Do not use `usermod`, `userdel`, or `gpasswd` to manage AD identities.
+> Manage AD account status and group membership in Active Directory. Do not use `usermod`, `userdel`, or `gpasswd` for AD identities.
 
 ### FIPS Key Types
 
-> **FIPS note:** Do not use Ed25519 keys on FIPS-enabled systems. Use an organization-approved FIPS-compatible key type, such as RSA or ECDSA.
+> **FIPS note:** Do not use Ed25519 keys on FIPS-enabled systems. Use an approved FIPS-compatible type, such as RSA or ECDSA.
 
 ## SSH Troubleshooting
 
 ```bash
-# Enable verbose client-side debugging
 ssh -vvv <user>@<host>
-
-# Test a specific SSH port
 ssh -p 2022 -vvv <user>@<host>
 
-# Review SSH logs
 journalctl -u sshd -b --no-pager -n 100
 journalctl -u sshd -f
 
-# Check SSH SELinux port labels
 semanage port -l | grep ssh_port_t
 
-# Confirm SSH listeners
 ss -ltnp '( sport = :22 )'
 ss -ltnp '( sport = :2022 )'
 
-# Check firewall configuration
 firewall-cmd --list-all
-
-# Verify name resolution and routing
 getent hosts <host>
 ip route get <host>
 ```
 
-> **Note:** Do not assume `/var/log/secure` exists. Use `journalctl -u sshd` first; review rsyslog-managed logs only when local logging configuration provides them.
+> Do not assume `/var/log/secure` exists. Start with `journalctl -u sshd`; review rsyslog text logs only when configured locally.
 
 ## Restrict SSH Access
 
-### Disable a Specific Public Key
+### Disable One Public Key
 
-Remove or comment out the applicable key line in the account's `authorized_keys` file:
+Remove or comment the applicable `authorized_keys` line:
 
 ```bash
 vi ~/.ssh/authorized_keys
 ```
 
-Test the remaining approved authentication method before closing the active session.
+Test another approved authentication method before closing the active session.
 
 ### Restrict a Local Account
 
 ```bash
-# Lock password authentication only
+# Password authentication only
 passwd -l <username>
 
-# Expire the local account
+# Expire account
 chage -E 0 <username>
 
-# Disable interactive shell access
+# Disable interactive shell
 usermod -s /sbin/nologin <username>
 ```
 
-> **Warning:** `passwd -l` does not disable SSH public-key access. Use an approved account-expiration, SSH authorization, or access-control method when key-based access must also be restricted.
+> **Warning:** `passwd -l` does not disable public-key SSH access. Use approved expiration, SSH authorization, or access-control methods when key access must also be restricted.
 
-### Restrict SSH Users or Groups
-
-Example drop-in:
+### Restrict Users or Groups
 
 ```ini
 # /etc/ssh/sshd_config.d/70-access-control.conf
-
 AllowGroups linux-admins
 ```
-
-Validate and reload:
 
 ```bash
 sshd -t
 systemctl reload sshd
 ```
 
-> **Caution:** `AllowUsers`, `AllowGroups`, `DenyUsers`, and `DenyGroups` can deny administrative access. Keep an active session open and test an authorized account before ending the session.
+> **Caution:** `AllowUsers`, `AllowGroups`, `DenyUsers`, and `DenyGroups` can deny administrative access. Keep an active session and test an authorized account first.
 
-## SFTP File Transfer
-
-Start an SFTP session:
+## SFTP
 
 ```bash
 sftp <user>@<host>
 ```
 
-| Task | SFTP Command |
+| Task | SFTP command |
 |---|---|
-| Upload a file | `put file` |
-| Download a file | `get file` |
-| Download a directory recursively | `get -r directory` |
-| List remote or local directory | `ls` / `lls` |
-| Change remote or local directory | `cd dir` / `lcd dir` |
-| Show remote or local working directory | `pwd` / `lpwd` |
+| Upload/download file | `put file` / `get file` |
+| Download directory recursively | `get -r directory` |
+| List remote/local directory | `ls` / `lls` |
+| Change remote/local directory | `cd dir` / `lcd dir` |
+| Show remote/local directory | `pwd` / `lpwd` |
 | Exit | `quit` |
 
-> **Note:** Commands beginning with `l`, such as `lcd`, `lls`, and `lpwd`, operate on the local workstation.
+> Commands beginning with `l`, including `lcd`, `lls`, and `lpwd`, operate on the local workstation.
 
 ## Important Tips
 
-- Use `/etc/ssh/sshd_config.d/` drop-ins for locally managed server settings.
-- Validate all SSH configuration changes with `sshd -t`.
+- Use `/etc/ssh/sshd_config.d/` drop-ins for local server policy.
+- Validate every change with `sshd -t`.
 - Use `systemctl reload sshd` when supported; restart after port changes.
-- Keep an existing session open while testing SSH changes.
-- Test approved smart-card, GSSAPI, public-key, and password-authentication methods before disabling any authentication mechanism.
-- Use `restorecon` after restoring, copying, or replacing SSH files.
-- Use `semanage port` and `firewalld` when changing the SSH port.
-- Use SFTP instead of legacy SCP workflows when possible.
-- Manage Active Directory account status and membership in AD, not with local account-management commands.
+- Keep a tested session open during SSH changes.
+- Test approved smart-card, GSSAPI, public-key, and password methods before disabling an authentication mechanism.
+- Use `restorecon` after copying, restoring, or replacing SSH files.
+- When changing ports, configure SELinux with `semanage port` and firewall access with `firewalld`.
+- Prefer SFTP to legacy SCP workflows when possible.
+- Manage AD account status and membership in AD, not through local account commands.
 
 ## References
 
