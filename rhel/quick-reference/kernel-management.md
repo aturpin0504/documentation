@@ -10,77 +10,57 @@ nav_order: 21
 
 Kernel information, modules, devices, logs, and update verification.
 
-> **Scope:** RHEL 8–10 systems.
->
-> **Administrative workflow:** Run kernel, module, and boot changes from the root shell after `sudo -i`.
->
-> **Content source:** Install packages and kernel updates from approved Satellite repositories.
+> **Scope:** RHEL 8–10 systems.  
+> **Administrative workflow:** Run kernel, module, and boot changes from the root shell after `sudo -i`.  
+> **Content source:** Install kernel packages and updates from approved Satellite repositories.
 
 ## Kernel Overview
 
-The Linux kernel manages CPU scheduling, memory, storage, networking, device drivers, and hardware access.
+The Linux kernel manages CPU scheduling, memory, storage, networking, drivers, and hardware access.
 
 | Component | Purpose |
 |---|---|
 | Kernel | Core operating-system component. |
 | System call | Application request for kernel services. |
-| Kernel module | Loadable kernel code, such as a driver or file-system feature. |
+| Kernel module | Loadable code, such as a driver or file-system feature. |
 | `/proc` | Runtime kernel and process information. |
 | `/sys` | Devices, drivers, buses, and kernel objects. |
-| `udev` | Userspace device manager that processes hardware events. |
+| `udev` | Userspace device manager for hardware events. |
 
 ## Kernel and System Information
 
 ```bash
-# Show running kernel release
 uname -r
-
-# Show kernel, hostname, and architecture
 uname -a
 
-# Show installed RHEL release
 cat /etc/redhat-release
 cat /etc/os-release
 
-# Show host and virtualization details
 hostnamectl status
-
-# Show kernel boot parameters
 cat /proc/cmdline
 ```
 
 ## Kernel Messages
 
-Use `journalctl -k` for timestamped kernel logs. Use `dmesg` for the current kernel ring buffer.
+Use `journalctl -k` for timestamped kernel logs and `dmesg` for the current kernel ring buffer.
 
 ```bash
-# Kernel messages
 dmesg
 dmesg -T
 
-# Current-boot kernel messages
 journalctl -k -b
-
-# Current-boot kernel errors
 journalctl -k -b -p err
-
-# Follow kernel messages
 journalctl -k -f
 
-# Search current-boot kernel messages
 journalctl -k -b | grep -Ei 'error|fail|warn|driver|firmware'
-
-# Show logs related to a device
 journalctl /dev/sda
 ```
 
-> **Note:** Normal `dmesg` timestamps are seconds since kernel boot. Use `journalctl -k` when wall-clock timestamps or persistent logs are needed.
+> Normal `dmesg` timestamps are seconds since boot. Use `journalctl -k` when wall-clock timestamps or persistent logs are needed.
 
 ## Kernel Threads
 
-Kernel threads perform internal work such as memory reclaim, writeback, work queues, and software interrupts.
-
-Common examples:
+Kernel threads perform internal tasks such as memory reclaim, writeback, work queues, and software interrupts.
 
 ```text
 [kthreadd]
@@ -90,66 +70,47 @@ Common examples:
 ```
 
 ```bash
-# Display all processes, including kernel threads
 ps aux
 ```
 
-| Kernel Thread | Purpose |
+| Thread | Purpose |
 |---|---|
-| `[kthreadd]` | Parent task for many kernel threads. |
+| `[kthreadd]` | Parent for many kernel threads. |
 | `[kworker/*]` | Deferred kernel work. |
 | `[kswapd0]` | Memory reclamation. |
-| `[ksoftirqd/*]` | Deferred software interrupt work. |
+| `[ksoftirqd/*]` | Deferred software-interrupt work. |
 
-{: .note }
-> Kernel threads are not normal user-space processes. Do not kill or renice them as a troubleshooting action.
+> Kernel threads are not normal user-space processes. Do not kill or renice them for troubleshooting.
 
 ## Kernel Modules
 
-Kernel modules add optional functionality without rebooting, such as drivers, file systems, storage, or networking features.
+Modules add optional functionality without rebooting, including drivers, storage, networking, and file systems.
 
 ```bash
-# List loaded modules
+# List, inspect, and preview
 lsmod
-
-# Check whether a module is loaded
 lsmod | grep -w <module-name>
-
-# Display module information
 modinfo <module-name>
-
-# Show module file path
 modinfo -n <module-name>
-
-# Show module parameters
 modinfo -p <module-name>
-
-# Preview a module load
 modprobe -n -v <module-name>
 
-# Load or remove a module
+# Load or remove
 modprobe <module-name>
 modprobe -r <module-name>
 ```
 
-> **Note:** Use module names without `.ko`, `.ko.xz`, or another filename extension.
+> Use module names without `.ko`, `.ko.xz`, or other filename extensions.
 
 ### Persistent Module Parameters
 
-View supported and active module parameters:
-
 ```bash
-# Show supported parameters
+# Supported and active parameters
 modinfo -p <module-name>
-
-# Show active parameters for a loaded module
 ls /sys/module/<module-name>/parameters/
 cat /sys/module/<module-name>/parameters/<parameter-name>
-```
 
-Create persistent module settings:
-
-```bash
+# Persistent configuration
 vi /etc/modprobe.d/<module-name>.conf
 ```
 
@@ -157,40 +118,32 @@ vi /etc/modprobe.d/<module-name>.conf
 options <module-name> <parameter>=<value>
 ```
 
-Review configured module options:
-
 ```bash
 modprobe -c | grep -E '^(options|blacklist).*<module-name>'
 ```
 
 {: .warning }
-> Do not remove a module supporting an active storage device, network interface, mounted file system, virtual machine, or required service.
->
-> Unloading a NIC driver can terminate the current SSH session. Use console access or another management interface before changing an active network driver.
+> Do not remove modules supporting active storage, networking, mounted file systems, virtual machines, or required services. Unloading a network driver can terminate SSH; use console or alternate management access first.
 
-## PCI, USB, and Device Drivers
+## PCI, USB, Drivers, and udev
 
 ```bash
-# List PCI devices
+# PCI devices and drivers
 lspci
 lspci -nn
 lspci -k
-
-# Inspect one PCI device
 lspci -k -s <bus-address>
 
-# Search for Ethernet or storage controllers
+# Ethernet and storage controllers
 lspci -nnk | grep -A 3 -i ethernet
 lspci -nnk | grep -A 3 -Ei 'storage|sata|scsi|raid|nvme'
 
-# List USB devices and drivers
+# USB devices and drivers
 lsusb
 lsusb -t
 ```
 
-`lspci -k` displays:
-
-| Field | Meaning |
+| `lspci -k` field | Meaning |
 |---|---|
 | `Kernel driver in use` | Driver currently bound to the device. |
 | `Kernel modules` | Modules that can support the device. |
@@ -198,63 +151,46 @@ lsusb -t
 If hardware lacks a driver:
 
 ```bash
-# Identify the device and expected driver
 lspci -nnk
-
-# Check module availability
 modinfo <module-name>
 modprobe -n -v <module-name>
-
-# Review driver and firmware logs
 journalctl -k -b | grep -Ei '<module-name>|firmware|error|fail'
 ```
 
-> **Note:** `lspci` and `lsusb` might require the `pciutils` and `usbutils` packages. Install them only from approved Satellite repositories.
+> `lspci` and `lsusb` can require `pciutils` and `usbutils`. Install them only from approved Satellite repositories.
 
-## `systemd-udevd` and Hardware Events
-
-`systemd-udevd` manages device nodes and processes hardware events.
+`systemd-udevd` creates device nodes and processes hardware events.
 
 ```bash
-# Check udev service state
 systemctl status systemd-udevd
-
-# Display device properties
 udevadm info --query=property --name=/dev/sda
-
-# Monitor kernel and udev events
 udevadm monitor --kernel --udev --property
 ```
 
-Use `udevadm monitor` when troubleshooting device detection, storage, USB, NIC, hot-plug, or custom udev rules.
+Use `udevadm monitor` for device-detection, storage, USB, NIC, hot-plug, or custom udev-rule troubleshooting.
 
-## `/proc` and `/sys`
+## `/proc`, `/sys`, and Kernel Tuning
 
-Use standard commands for routine administration. Use `/proc` and `/sys` for lower-level troubleshooting.
+Use standard commands for normal administration; use `/proc` and `/sys` for lower-level troubleshooting.
 
-| Location | Purpose | Preferred Command |
+| Location | Purpose | Preferred command |
 |---|---|---|
 | `/proc/cpuinfo` | CPU details | `lscpu` |
 | `/proc/meminfo` | Memory details | `free -h` |
 | `/proc/modules` | Loaded modules | `lsmod` |
-| `/proc/cmdline` | Kernel boot parameters | `cat /proc/cmdline` |
-| `/proc/sys/` | Runtime kernel tunables | `sysctl` |
+| `/proc/cmdline` | Boot parameters | `cat /proc/cmdline` |
+| `/proc/sys/` | Runtime tunables | `sysctl` |
 | `/proc/sys/kernel/tainted` | Kernel taint bitmask | `cat /proc/sys/kernel/tainted` |
-| `/sys/module/` | Loaded-module details | `modinfo` and `/sys/module/<module>/parameters/` |
+| `/sys/module/` | Loaded-module details | `modinfo` and module parameter files |
 | `/sys/class/` | Device classes | `lsblk`, `ip link`, and `udevadm` |
 
 ```bash
-# Display a kernel tunable
 sysctl kernel.hostname
-
-# Display all tunables
 sysctl -a | less
 
-# Display memory details
 cat /proc/meminfo
 free -h
 
-# Display kernel taint bitmask
 cat /proc/sys/kernel/tainted
 ```
 
@@ -263,69 +199,53 @@ cat /proc/sys/kernel/tainted
 A tainted kernel can result from proprietary, unsupported, externally built, force-loaded, or other nonstandard components.
 
 ```bash
-# Check kernel taint status
 cat /proc/sys/kernel/tainted
-
-# Search logs for taint messages
 dmesg | grep -i taint
-
-# Inspect loaded modules
 lsmod
 ```
 
-> **Note:** A taint value of `0` means no taint flags are set.
->
-> A tainted kernel is not automatically broken, but it can complicate troubleshooting and vendor support.
+> A taint value of `0` means no taint flags are set. Taint does not necessarily mean the kernel is broken, but it can complicate troubleshooting and vendor support.
 
-## Kernel Updates and Reboot Checks
-
-Update the kernel through the approved package-management workflow:
+## Kernel Updates and Reboots
 
 ```bash
-# Update kernel packages
+# Update through approved package workflow
 dnf upgrade kernel
 
-# List installed kernel packages
+# Installed and running versions
 rpm -q kernel
 rpm -q kernel-core
-
-# Show running kernel
 uname -r
 
-# Show default boot kernel
+# Default boot kernel and boot entries
 grubby --default-kernel
-
-# List boot entries
 grubby --info=ALL
 ```
 
-Compare the running kernel to the default boot kernel. If they differ, the updated kernel is installed but not running.
+If `uname -r` differs from `grubby --default-kernel`, the updated kernel is installed but not running.
 
 ```bash
-# Reboot when approved
+# Reboot only when approved
 reboot
 
-# Verify the running kernel after reboot
+# Verify after reboot
 uname -r
-
-# Confirm the default boot kernel
 grubby --default-kernel
 ```
 
 {: .warning }
-> A reboot can interrupt users and workloads. Schedule kernel reboots through the approved maintenance process.
+> Reboots interrupt users and workloads; use approved maintenance processes.
 >
-> On a Satellite server, use the approved `satellite-maintain` workflow for package updates. Do not run direct `dnf upgrade kernel` unless specifically directed by the applicable Satellite procedure.
+> On Satellite servers, use the approved `satellite-maintain` workflow. Do not run direct `dnf upgrade kernel` unless directed by the applicable Satellite procedure.
 
-## Automatic Reboot Check After a Kernel Update
+### Reboot Only When the Default Kernel Differs
 
-Use this script during an approved maintenance workflow to reboot only when the running kernel differs from the kernel configured for the next normal boot.
+Use only in an approved maintenance workflow. The script assumes `grubby` and standard `vmlinuz`-based GRUB entries.
 
 ```bash
 #!/usr/bin/env bash
 #
 # Reboot only when the configured default kernel is not running.
-# Requires grubby and a standard vmlinuz-based GRUB boot entry.
 #
 
 RUNNING_KERNEL=$(uname -r)
@@ -351,46 +271,36 @@ else
 fi
 ```
 
-| Command | Purpose |
+| Command or expression | Purpose |
 |---|---|
-| `uname -r` | Displays the currently running kernel release. |
-| `grubby --default-kernel` | Displays the kernel configured for the next normal boot. |
-| `${DEFAULT_KERNEL_PATH##*/}` | Removes the directory path. |
-| `${DEFAULT_KERNEL#vmlinuz-}` | Removes the `vmlinuz-` filename prefix. |
-| `shutdown -r +1` | Schedules a reboot one minute from now. |
+| `uname -r` | Running kernel release. |
+| `grubby --default-kernel` | Kernel selected for next normal boot. |
+| `${DEFAULT_KERNEL_PATH##*/}` | Remove directory path. |
+| `${DEFAULT_KERNEL#vmlinuz-}` | Remove `vmlinuz-` prefix. |
+| `shutdown -r +1` | Schedule reboot in one minute. |
 
 {: .warning }
-> Run a reboot-scheduling script only through an approved maintenance workflow. A scheduled reboot can interrupt active users, package transactions, backups, database activity, and critical services.
->
-> This script also schedules a reboot when an administrator intentionally configures a different existing kernel as the default boot entry.
+> This can interrupt users, transactions, backups, databases, and critical services. It also schedules a reboot when an administrator intentionally selects another existing kernel as default.
 
 ## Remove and Reinstall a Non-Running Kernel
 
-Use removal only as a last resort when a normal `dnf reinstall <kernel-package>` action fails and the affected kernel is **not** currently running.
+Use removal only as a last resort if `dnf reinstall <kernel-package>` fails and the affected kernel is **not** running.
 
 ```bash
-# Set the affected, non-running kernel release
 KERNEL_RELEASE=<kernel-release>
 
-# Confirm the running kernel is different
 uname -r
-
-# List all installed packages matching the affected release
 rpm -qa | grep -F "${KERNEL_RELEASE}"
-
-# Review all boot entries
 grubby --info=ALL
 ```
 
-Confirm all of the following before removal:
+Before removal, confirm:
 
-1. `KERNEL_RELEASE` does not match `uname -r`.
-2. At least one other known-good kernel remains installed.
-3. The affected kernel is not configured as the only viable boot entry.
-4. The required kernel packages are available through enabled Satellite repositories.
-5. The full DNF transaction has been reviewed.
-
-Remove the affected kernel package set:
+1. `KERNEL_RELEASE` differs from `uname -r`.
+2. Another known-good kernel remains installed.
+3. The affected kernel is not the only viable boot entry.
+4. Required packages are available through enabled approved repositories.
+5. The full DNF transaction is reviewed.
 
 ```bash
 dnf remove \
@@ -398,57 +308,35 @@ dnf remove \
   kernel-core-${KERNEL_RELEASE} \
   kernel-modules-core-${KERNEL_RELEASE} \
   kernel-modules-${KERNEL_RELEASE}
-```
 
-If installed for that release, remove the extra-modules package also:
-
-```bash
+# If installed
 dnf remove kernel-modules-extra-${KERNEL_RELEASE}
-```
 
-Reinstall the intended kernel version:
-
-```bash
+# Reinstall intended version
 dnf install kernel-${KERNEL_RELEASE}
-```
 
-Verify the restored kernel packages and boot entries:
-
-```bash
+# Verify package set and boot entries
 rpm -qa | grep -F "${KERNEL_RELEASE}"
 grubby --info=ALL
 ```
 
 {: .warning }
-> Do not remove the currently running kernel or the only remaining known-good kernel.
+> Never remove the running kernel or only remaining known-good kernel. Kernel sets can include `kernel-core`, `kernel-modules-core`, `kernel-modules`, and `kernel-modules-extra`.
 >
-> Review all packages matching the affected release before removal. Kernel package sets can include `kernel-core`, `kernel-modules-core`, `kernel-modules`, and `kernel-modules-extra`.
->
-> On a Satellite server, use the approved `satellite-maintain` maintenance procedure instead of direct DNF package operations.
+> On Satellite, use approved `satellite-maintain` procedures rather than direct DNF operations.
 
-## Set or Boot an Alternate Kernel
-
-List available boot entries:
+## Select an Alternate Kernel
 
 ```bash
 grubby --info=ALL
-```
 
-Set a kernel as the default for future boots:
-
-```bash
+# Default for future boots
 grubby --set-default /boot/vmlinuz-<kernel-release>
-```
 
-Set a kernel for the next reboot only:
-
-```bash
+# Next reboot only
 grub2-reboot <index-or-title>
-```
 
-Verify after reboot:
-
-```bash
+# Verify after reboot
 uname -r
 grubby --default-kernel
 ```
@@ -458,24 +346,17 @@ grubby --default-kernel
 
 ## Reinstall a Kernel Package
 
-Use `dnf reinstall` only for an approved repair action.
+Use only for approved repair actions.
 
 ```bash
-# Identify the running and installed kernel packages
 uname -r
 rpm -qa | grep -E '^kernel(|-core|-modules|-modules-core|-modules-extra)-'
 
-# Reinstall a specific affected package
 dnf reinstall <kernel-package-name>
 
-# Verify installed package ownership and files
 rpm -V <kernel-package-name>
 rpm -ql <kernel-package-name>
-```
 
-After an approved repair:
-
-```bash
 grubby --info=ALL
 reboot
 uname -r
@@ -484,14 +365,13 @@ uname -r
 ## Important Tips
 
 - Use `journalctl -k -b` for current-boot kernel troubleshooting.
-- Use `modinfo` before loading or removing a module.
-- Use `modprobe -n -v` to preview a module operation.
-- Use `lspci -k` to identify PCI devices and bound drivers.
-- Use `udevadm monitor` only for device-event troubleshooting.
-- Prefer standard commands over raw `/proc` and `/sys` files for routine work.
-- Keep multiple known-good kernels installed for rollback.
-- Verify the running kernel with `uname -r` after every approved kernel reboot.
-- Treat third-party and out-of-tree kernel modules as a support and change-management concern.
+- Use `modinfo` before module changes and `modprobe -n -v` to preview operations.
+- Use `lspci -k` for PCI device and driver identification.
+- Use `udevadm monitor` only for hardware-event troubleshooting.
+- Prefer standard commands to direct `/proc` or `/sys` access for routine tasks.
+- Retain multiple known-good kernels for rollback.
+- Verify `uname -r` after every approved kernel reboot.
+- Treat third-party and out-of-tree modules as support and change-management concerns.
 
 ## References
 
