@@ -8,10 +8,9 @@ nav_order: 22
 
 # Boot Procedure and Troubleshooting
 
-GRUB, kernel, `initramfs`, systemd targets, and common boot recovery procedures.
+GRUB, kernel, `initramfs`, systemd targets, and common recovery procedures.
 
-> **Scope:** RHEL 8–10 systems using standard GRUB/BLS boot entries unless otherwise noted.
->
+> **Scope:** RHEL 8–10 systems using standard GRUB/BLS boot entries unless noted otherwise.  
 > **Administrative workflow:** Boot recovery, password recovery, and boot-loader changes require authorized console access.
 
 {: .warning }
@@ -19,132 +18,94 @@ GRUB, kernel, `initramfs`, systemd targets, and common boot recovery procedures.
 
 ## Boot Sequence
 
-| Phase | Purpose | Common Failure |
+| Phase | Purpose | Common failure |
 |---|---|---|
-| BIOS or UEFI | Initializes hardware and selects a boot device. | Boot order, firmware, or storage failure. |
-| GRUB 2 | Loads the selected kernel and `initramfs`. | Missing or invalid boot entry. |
+| BIOS or UEFI | Initializes hardware and selects boot device. | Firmware, boot-order, or storage failure. |
+| GRUB 2 | Loads selected kernel and `initramfs`. | Missing or invalid boot entry. |
 | Kernel | Initializes CPU, memory, and drivers. | Kernel panic, driver, or argument failure. |
-| `initramfs` | Locates and mounts the real root filesystem. | Missing LVM, storage, encryption, or filesystem support. |
-| `systemd` | Starts services and reaches the default target. | Failed mount, service, or target dependency. |
+| `initramfs` | Locates and mounts real root filesystem. | Missing LVM, storage, encryption, or filesystem support. |
+| `systemd` | Starts services and reaches default target. | Failed mount, service, or target dependency. |
 
 ## Boot Diagnostics
 
 ```bash
-# Current-boot messages
 journalctl -b
-
-# Current-boot errors
 journalctl -b -p err
-
-# Kernel messages
 journalctl -k -b
-
-# Failed systemd units
 systemctl --failed
-
-# Default systemd target
 systemctl get-default
 
-# GRUB boot entries and default kernel
 grubby --info=ALL
 grubby --default-kernel
 ```
 
-## GRUB Menu Controls
+## GRUB Menu and Temporary Arguments
 
 | Key | Action |
 |---|---|
-| `e` | Temporarily edit the selected boot entry. |
-| `c` | Open the GRUB command prompt. |
+| `e` | Temporarily edit selected boot entry. |
+| `c` | Open GRUB command prompt. |
 | `Ctrl-x` | Boot with temporary changes. |
-| `Esc` | Return to the previous GRUB menu, when supported. |
+| `Esc` | Return to previous menu when supported. |
 
-> **Note:** GRUB edits made from the boot menu apply only to the current boot.
+GRUB menu edits apply only to the current boot.
 
-## Temporary Boot Arguments
-
-At the GRUB menu:
-
-1. Select the intended boot entry.
-2. Press `e`.
-3. Locate the kernel command line.
-4. Add or remove the required argument.
-5. Press `Ctrl-x` to boot.
-
-Common temporary arguments:
+To use a temporary argument: select the entry, press `e`, locate the kernel command line, add or remove the argument, then press `Ctrl-x`.
 
 | Argument | Purpose |
 |---|---|
-| `rd.break` | Stop in the `initramfs` before normal root filesystem startup. |
+| `rd.break` | Stop in `initramfs` before normal root startup. |
 | `systemd.unit=rescue.target` | Boot to rescue mode. |
 | `systemd.unit=emergency.target` | Boot to minimal emergency mode. |
-| Remove `rhgb quiet` | Display detailed boot messages. |
+| Remove `rhgb quiet` | Show detailed boot messages. |
 
 {: .warning }
 > Do not remove required root, LVM, encryption, or storage arguments such as `root=`, `rd.lvm.lv=`, or `rd.luks.uuid=` unless troubleshooting a known boot-configuration issue.
 
 ## Persistent Kernel Arguments
 
-Use `grubby` for persistent kernel-argument changes on standard GRUB/BLS systems.
+Use `grubby` on standard GRUB/BLS systems.
 
 ```bash
-# Review boot entries and current arguments
 grubby --info=ALL
 
-# Add an argument to all installed kernel entries
 grubby --update-kernel=ALL --args="<kernel-argument>"
-
-# Remove an argument from all installed kernel entries
 grubby --update-kernel=ALL --remove-args="<kernel-argument>"
 
-# Show the default boot kernel
 grubby --default-kernel
 ```
 
-> **RHEL 10 UKI note:** Unified Kernel Image deployments use a different boot-entry and kernel-argument workflow. Do not assume `grubby` applies to a UKI-based deployment; use the applicable UKI procedure.
+> **RHEL 10 UKI note:** Unified Kernel Image deployments use a different boot-entry and kernel-argument workflow. Do not assume `grubby` applies to UKI-based systems.
 
 ## GRUB Authentication
 
 GRUB authentication is separate from Linux user and root passwords.
 
-| Action | Authentication Requirement |
+| Action | Authentication requirement |
 |---|---|
-| Boot an unrestricted default entry | Normally none. |
-| Edit a boot entry with `e` | Required when GRUB edit protection is configured. |
-| Open the GRUB command prompt with `c` | Required when GRUB command access is protected. |
+| Boot unrestricted default entry | Normally none. |
+| Edit an entry with `e` | Required when edit protection is configured. |
+| Open command prompt with `c` | Required when command access is protected. |
 | Boot a restricted entry | Required when configured. |
 
-> **Note:** Follow the approved baseline for GRUB password configuration. Do not remove GRUB authentication controls as a troubleshooting shortcut.
+> Follow the approved baseline for GRUB password configuration. Do not remove GRUB authentication as a troubleshooting shortcut.
 
-## `initramfs` and `initrd.target`
+## `initramfs` and Recovery Targets
 
-The `initramfs` is a temporary root filesystem loaded during early boot. It contains the tools and drivers needed to locate and mount the real root filesystem.
+`initramfs` is the temporary root filesystem used during early boot. It can include storage and filesystem drivers, LVM/device-mapper tools, encryption, network support for network-backed roots, Dracut, and early systemd services.
 
-It can include:
-
-- Storage-controller and filesystem drivers.
-- LVM and device-mapper tools.
-- Encryption support.
-- Network support for network-backed root storage.
-- The `dracut` environment and early `systemd` services.
-
-`initrd.target` is the systemd target used while the system is still operating in the `initramfs`.
-
-## Recovery Targets
+`initrd.target` is the systemd target used while the system operates in `initramfs`.
 
 | Target | Purpose |
 |---|---|
 | `emergency.target` | Minimal recovery shell. |
-| `rescue.target` | Recovery shell with more services available. |
+| `rescue.target` | Recovery shell with additional services. |
 | `multi-user.target` | Normal non-graphical server mode. |
 | `graphical.target` | Normal graphical mode. |
 
 ```bash
-# Show or set the default target
 systemctl get-default
 systemctl set-default multi-user.target
-
-# Switch immediately to a recovery target
 systemctl isolate rescue.target
 ```
 
@@ -153,94 +114,69 @@ systemctl isolate rescue.target
 
 ## Authorized Root Password Recovery
 
-Use `rd.break` for authorized root-password recovery.
+Use `rd.break` only for authorized recovery:
 
-1. Reboot and press `e` at the GRUB menu.
+1. Reboot, select the intended entry, and press `e`.
 2. Add `rd.break` to the kernel command line.
 3. Press `Ctrl-x`.
-4. At the `initramfs` prompt, run:
+4. At the `initramfs` prompt:
 
 ```bash
-# Remount the installed root filesystem read-write
 mount -o remount,rw /sysroot
-
-# Enter the installed system
 chroot /sysroot
 
-# Set the root password
 passwd
-
-# Request SELinux relabeling on the next boot
 touch /.autorelabel
 
-# Leave the chroot and initramfs environments
 exit
 exit
 ```
 
-{: .note }
 > The next boot can take longer while SELinux relabels the filesystem.
 >
-> Use `touch /.autorelabel` exactly as shown. The file is created in the installed root filesystem after `chroot /sysroot`.
+> Run `touch /.autorelabel` exactly as shown after `chroot /sysroot`; this creates it in the installed root filesystem.
 
 ## Troubleshoot `/etc/fstab`
 
-An invalid `/etc/fstab` entry can delay boot or cause emergency mode.
+Invalid entries can delay boot or cause emergency mode.
 
 ```bash
-# Review boot errors
 journalctl -xb
 
-# Remount root read-write, if needed
+# If needed
 mount -o remount,rw /
 
-# Correct fstab
 vi /etc/fstab
-
-# Validate and test entries
 findmnt --verify --verbose
 mount -a
 
-# Reboot after correction
 reboot
 ```
 
-> **Tip:** Use UUIDs or labels for persistent mounts. Test `/etc/fstab` before rebooting whenever possible.
+> Prefer UUIDs or labels for persistent mounts. Test `/etc/fstab` before rebooting whenever possible.
 
-## Rebuild an `initramfs` with Dracut
+## Rebuild `initramfs` with Dracut
 
-Rebuild the `initramfs` only after identifying a missing, damaged, or misconfigured early-boot component.
+Rebuild only after identifying a missing, damaged, or misconfigured early-boot component.
 
 ```bash
-# Show the running kernel
+# Running kernel
 uname -r
-
-# Rebuild initramfs for the running kernel
 dracut --force --kver "$(uname -r)"
-
-# Verify the resulting image
 ls -lh /boot/initramfs-"$(uname -r)".img
-```
 
-For another installed kernel:
-
-```bash
-# List installed kernel releases
+# Another installed kernel
 rpm -q kernel-core
-
-# Rebuild initramfs for a specified release
 dracut --force --kver <kernel-release>
-
-# Verify
 ls -lh /boot/initramfs-<kernel-release>.img
 ```
 
 ## UEFI GRUB Repair
 
-On UEFI systems, repair GRUB, shim, and EFI components through supported package procedures. Do not use `grub2-install` as a routine repair action, particularly when Secure Boot is enabled.
+On UEFI systems, repair GRUB, shim, and EFI components through supported package procedures. Do not routinely use `grub2-install`, especially with Secure Boot.
 
 ```bash
-# Confirm UEFI boot mode
+# Confirm UEFI mode
 ls /sys/firmware/efi
 
 # Identify installed GRUB and shim packages
@@ -249,46 +185,41 @@ rpm -qa | grep -E '^(grub2|shim)'
 # Reinstall an identified affected package
 dnf reinstall <package-name>
 
-# Review boot entries
 grubby --info=ALL
 ```
 
 {: .warning }
-> GRUB and shim package names vary by RHEL release, architecture, and boot mode. Identify installed packages before reinstalling them, and use the applicable version-specific RHEL recovery procedure.
+> GRUB and shim package names vary by RHEL release, architecture, and boot mode. Identify installed packages first and use the applicable version-specific recovery procedure.
 
-## Set or Boot an Alternate Kernel
+## Alternate Kernel Selection
 
 ```bash
-# List installed boot entries
 grubby --info=ALL
 
-# Set an installed kernel as the future default
+# Future default
 grubby --set-default /boot/vmlinuz-<kernel-release>
 
-# Set an entry for the next boot only
+# Next boot only
 grub2-reboot <index-or-title>
-```
 
-After booting:
-
-```bash
+# Verify after boot
 uname -r
 grubby --default-kernel
 ```
 
 {: .warning }
-> Do not remove the currently running kernel or the only remaining known-good kernel.
+> Do not remove the running kernel or the only remaining known-good kernel.
 
 ## Key Points
 
-- Use `journalctl -b`, `journalctl -k -b`, and `systemctl --failed` for boot diagnosis.
-- Use temporary GRUB edits only for the current boot.
-- Use `grubby` for persistent kernel-argument changes on standard GRUB/BLS systems.
-- Use `rd.break` for authorized root-password recovery.
-- Use `findmnt --verify --verbose` and `mount -a` to validate `/etc/fstab`.
+- Use `journalctl -b`, `journalctl -k -b`, and `systemctl --failed` for diagnosis.
+- GRUB menu edits affect only the current boot.
+- Use `grubby` for persistent kernel arguments on standard GRUB/BLS systems.
+- Use `rd.break` only for authorized root-password recovery.
+- Validate `/etc/fstab` with `findmnt --verify --verbose` and `mount -a`.
 - Use `dracut --force --kver <kernel-release>` to rebuild an affected `initramfs`.
-- Use package reinstallation, not `grub2-install`, for routine UEFI GRUB repair.
-- Keep the full systemd target reference in the Systemd guide.
+- Prefer package reinstallation over `grub2-install` for routine UEFI GRUB repair.
+- See the Systemd reference for the complete target guide.
 
 ## References
 
