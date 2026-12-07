@@ -8,148 +8,128 @@ nav_order: 2
 
 # File System Management
 
-File system hierarchy, storage inspection, mounting, navigation, permissions, SELinux contexts, searching, links, archiving, and compression essentials for RHEL.
+File-system hierarchy, storage inspection, mounting, navigation, permissions, SELinux contexts, searching, links, archiving, and compression for RHEL.
 
-> **Scope:** RHEL 8–10 systems using Bash.
->
-> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless otherwise noted, commands that modify system state are intended to run from the resulting root shell.
->
-> **Content source:** Managed systems use approved repositories and content views provided through Satellite. Do not assume direct internet access from managed hosts.
+> **Scope:** RHEL 8–10 systems using Bash.  
+> **Administrative workflow:** Authorized administrators begin administrative work with `sudo -i`. Unless noted otherwise, state-changing commands run from the resulting root shell.  
+> **Content source:** Managed systems use approved repositories synchronized through Satellite or another approved internal source. Do not assume direct internet access.
 
 ## RHEL File System Hierarchy
 
 | Directory | Purpose |
 |---|---|
-| `/` | Root of the entire file system hierarchy. |
+| `/` | Root of the file-system hierarchy. |
 | `/boot` | Kernel, `initramfs`, bootloader, and related boot files. |
-| `/boot/efi` | Common mount point for the EFI System Partition on UEFI systems. |
+| `/boot/efi` | Common UEFI EFI System Partition mount point. |
 | `/dev` | Device files, including disks, terminals, `/dev/null`, and `/dev/urandom`. |
-| `/etc` | System-wide configuration files. |
+| `/etc` | System-wide configuration. |
 | `/home` | Standard user home directories. |
-| `/root` | Home directory for the `root` user. |
-| `/media` | Temporary mount points for removable media. |
-| `/mnt` | Temporary mount points for manually mounted file systems. |
-| `/opt` | Optional or third-party add-on software packages. |
+| `/root` | `root` user's home directory. |
+| `/media` | Temporary removable-media mount points. |
+| `/mnt` | Temporary manually mounted file systems. |
+| `/opt` | Optional or third-party software. |
 | `/proc` | Virtual file system exposing kernel and process state. |
-| `/run` | Runtime data since the last boot, including PID files and sockets; typically a `tmpfs`. |
+| `/run` | Runtime data since boot, including PID files and sockets; typically `tmpfs`. |
 | `/srv` | Data for services provided by the system, such as web or FTP services. |
 | `/sys` | Virtual file system exposing hardware and kernel-subsystem information. |
-| `/tmp` | Temporary files. Cleanup behavior is controlled by system configuration and `systemd-tmpfiles` policy. |
-| `/usr` | User binaries, administrative binaries, libraries, and related program files. On RHEL 8–10, `/bin`, `/sbin`, `/lib`, and `/lib64` are commonly symbolic links into `/usr`. |
+| `/tmp` | Temporary files; cleanup follows system configuration and `systemd-tmpfiles` policy. |
+| `/usr` | User/admin binaries, libraries, and program files. On RHEL 8–10, `/bin`, `/sbin`, `/lib`, and `/lib64` commonly link into `/usr`. |
 | `/var` | Variable data, including logs, caches, spool files, databases, and `/var/tmp`. |
 
 ## Disk Usage
 
-Use `df` to identify file system capacity and free space. Use `du` to identify directories or files consuming space.
+Use `df` for file-system capacity and free space; use `du` to locate space-consuming files or directories.
 
 ```bash
-# Show disk-space usage for mounted file systems
+# Mounted file-system usage
 df -h
 
-# Show disk-space usage and file system types
+# Usage and file-system types
 df -Th
 
-# Show total size of the current directory
+# Current or specified directory size
 du -sh .
-
-# Show size of a specific directory
 du -sh /var/log
 
-# Show sizes of immediate subdirectories in the current directory
+# Immediate subdirectories of the current directory
 du -sh -- */
 
-# Show first-level directories under /var, sorted from smallest to largest
+# First-level /var directories, smallest to largest
 du -xsh /var/* | sort -h
 
-# Show the 10 largest files and directories under /var
+# Ten largest files and directories under /var
 du -xah /var | sort -h | tail -n 10
 
-# Stay on the current file system; do not cross into mounted file systems
+# Remain on the current file system
 du -xsh /var
 ```
 
 {: .important }
-> Use `df -h` to identify a full file system, then use `du -xsh <mount-point>` and `du -xsh <mount-point>/*` to identify the directories consuming space on that file system.
->
-> The `-x` option prevents `du` from traversing into other mounted file systems below the target path.
+> Use `df -h` to identify a full file system, then use `du -xsh <mount-point>` and `du -xsh <mount-point>/*` to identify consumers. `-x` prevents `du` from crossing into mounted file systems below the target path.
 
 ## Mounting, Unmounting, and `/etc/fstab`
 
-A **mount point** is a directory where Linux attaches another file system to the existing directory tree.
-
-For example, before mounting a device, `/mnt/data` is an ordinary directory in the root (`/`) file system. After mounting `/dev/sdb1` on `/mnt/data`, that directory becomes the access point for the file system on `/dev/sdb1`.
+A **mount point** is the directory where Linux attaches a file system to the existing directory tree. Before mounting, `/mnt/data` is an ordinary directory in `/`; after mounting `/dev/sdb1` there, it is the access point for that file system.
 
 | Task | Command or configuration |
 |---|---|
-| View block devices, file system types, UUIDs, and mount points | `lsblk -f` |
-| List mounted file systems in a tree view | `findmnt` |
+| View block devices, file systems, UUIDs, and mount points | `lsblk -f` |
+| List mounted file systems | `findmnt` |
 | Show the file system containing a path | `findmnt -T /home` |
-| Verify that a directory is an exact mount point | `findmnt -M /mnt/data` |
-| Display current mount options | `findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS` |
-| Create a mount-point directory if needed | `mkdir -p /mnt/data` |
+| Verify an exact mount point | `findmnt -M /mnt/data` |
+| Display mount options | `findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS` |
+| Create a mount point | `mkdir -p /mnt/data` |
 | Temporarily mount a device | `mount /dev/sdb1 /mnt/data` |
 | Unmount by mount point | `umount /mnt/data` |
 | Unmount by source device | `umount /dev/sdb1` |
 | Define a persistent mount | Add `UUID=<uuid> /mnt/data <fstype> defaults 0 0` to `/etc/fstab` |
-| Validate `/etc/fstab` syntax and entries | `findmnt --verify --verbose` |
-| Reload generated systemd mount units after editing `/etc/fstab` | `systemctl daemon-reload` |
-| Attempt to mount applicable `/etc/fstab` entries | `mount -a` |
+| Validate `/etc/fstab` | `findmnt --verify --verbose` |
+| Reload systemd mount units after editing `/etc/fstab` | `systemctl daemon-reload` |
+| Mount applicable `/etc/fstab` entries | `mount -a` |
 
-### Understanding `findmnt -T` and `findmnt -M`
+### `findmnt -T` and `findmnt -M`
 
 | Question | Command | Meaning |
 |---|---|---|
-| Which file system contains this path? | `findmnt -T /mnt/data` | Displays the mounted file system that contains `/mnt/data`. If `/mnt/data` is an ordinary directory, this might show the root (`/`) file system. |
-| Is this exact directory a mount point? | `findmnt -M /mnt/data` | Displays information only if `/mnt/data` itself is a mount point. |
-| What is mounted on this directory? | `findmnt -M /mnt/data -o TARGET,SOURCE,FSTYPE,OPTIONS` | Displays the mount point, source device, file system type, and mount options. |
-
-For example:
+| Which file system contains this path? | `findmnt -T /mnt/data` | Shows the file system containing `/mnt/data`; if it is an ordinary directory, this may be `/`. |
+| Is this directory itself a mount point? | `findmnt -M /mnt/data` | Shows output only when `/mnt/data` itself is mounted. |
+| What is mounted there? | `findmnt -M /mnt/data -o TARGET,SOURCE,FSTYPE,OPTIONS` | Shows target, source, type, and options. |
 
 | Condition | `findmnt -T /mnt/data` | `findmnt -M /mnt/data` |
 |---|---|---|
-| `/mnt/data` is an ordinary directory under `/` | Shows the root (`/`) file system | Shows no result |
-| `/dev/sdb1` is mounted on `/mnt/data` | Shows `/dev/sdb1` mounted on `/mnt/data` | Shows `/dev/sdb1` mounted on `/mnt/data` |
+| `/mnt/data` is an ordinary directory under `/` | Shows `/` | No result |
+| `/dev/sdb1` is mounted on `/mnt/data` | Shows `/dev/sdb1` on `/mnt/data` | Shows `/dev/sdb1` on `/mnt/data` |
 
 {: .warning }
-> **Verify the mount point before mounting**
->
-> Use `findmnt -M /mnt/data` before mounting a device.
->
-> If the command returns mount information, something is already mounted on `/mnt/data`. Do not mount another file system there unless that is intentional and approved.
->
-> Mounting a file system over a directory hides that directory's existing contents until the file system is unmounted. The contents are not deleted, but they are inaccessible while the new file system remains mounted.
+> **Verify before mounting:** Run `findmnt -M /mnt/data`. If it returns mount information, something is already mounted there; do not mount over it unless intentional and approved. Mounting over a directory hides, but does not delete, its existing contents until unmounted.
 
-### Temporary Device-Mount Workflow
-
-Use this workflow when you need to mount a device for the current session without making it persistent across reboots.
+### Temporary Device Mounts
 
 | Step | Task | Command |
 |---|---|---|
-| 1 | Identify the intended device, file system type, and UUID | `lsblk -f` |
-| 2 | Create the mount-point directory, if necessary | `mkdir -p /mnt/data` |
-| 3 | Confirm that the directory is not already a mount point | `findmnt -M /mnt/data` |
-| 4 | Temporarily mount the device | `mount /dev/sdb1 /mnt/data` |
-| 5 | Confirm mount source, type, and options | `findmnt -M /mnt/data -o TARGET,SOURCE,FSTYPE,OPTIONS` |
-| 6 | Confirm available space | `df -h /mnt/data` |
-| 7 | Unmount the device when finished | `umount /mnt/data` |
+| 1 | Identify device, type, and UUID | `lsblk -f` |
+| 2 | Create mount point if needed | `mkdir -p /mnt/data` |
+| 3 | Confirm it is not already mounted | `findmnt -M /mnt/data` |
+| 4 | Mount the device | `mount /dev/sdb1 /mnt/data` |
+| 5 | Confirm source, type, and options | `findmnt -M /mnt/data -o TARGET,SOURCE,FSTYPE,OPTIONS` |
+| 6 | Confirm space | `df -h /mnt/data` |
+| 7 | Unmount when finished | `umount /mnt/data` |
 
-A temporary device mount does not persist after a reboot unless you create an appropriate `/etc/fstab` entry.
+Temporary mounts do not persist across reboot unless configured in `/etc/fstab`.
 
-### Persistent `/etc/fstab` Mount Workflow
+### Persistent `/etc/fstab` Mounts
 
-Use UUIDs rather than `/dev/sdX` paths for persistent mounts. Device names can change when storage is added, removed, or detected in a different order.
+Use UUIDs rather than `/dev/sdX` paths; device names can change when storage is added, removed, or detected in a different order.
 
 ```bash
-# Identify the UUID and file system type
+# Identify UUID and file-system type
 lsblk -f
 
-# Create the mount point
+# Create mount point and back up fstab
 mkdir -p /mnt/data
-
-# Back up the current fstab file
 cp -a /etc/fstab /etc/fstab.$(date +%Y%m%d-%H%M%S)
 
-# Edit the persistent mount configuration
+# Add the persistent mount
 vi /etc/fstab
 ```
 
@@ -159,221 +139,184 @@ Example entry:
 UUID=<uuid> /mnt/data <fstype> defaults 0 0
 ```
 
-Validate and apply the change:
+Validate, apply, and verify:
 
 ```bash
-# Validate fstab entries before attempting mounts
 findmnt --verify --verbose
-
-# Regenerate systemd mount units from fstab
 systemctl daemon-reload
-
-# Attempt to mount fstab entries that are not already mounted
 mount -a
-
-# Verify the intended mount
 findmnt -M /mnt/data -o TARGET,SOURCE,FSTYPE,OPTIONS
 df -h /mnt/data
 ```
 
 {: .warning }
-> **`/etc/fstab` errors can affect boot**
->
-> An invalid `/etc/fstab` entry can delay boot or cause a system to enter emergency mode. Validate entries with `findmnt --verify --verbose`, use `mount -a` to test them before rebooting, and retain a known-good backup of `/etc/fstab`.
+> **`/etc/fstab` errors can affect boot.** Invalid entries can delay boot or cause emergency mode. Validate with `findmnt --verify --verbose`, test with `mount -a` before rebooting, and retain a known-good backup.
 
 ### Temporary Mounts and `tmpfs`
 
 | Type | Description | Example |
 |---|---|---|
-| Temporary device mount | Mount a disk, partition, USB device, or volume without adding it to `/etc/fstab`. The mount does not persist after unmounting or rebooting. | `mount /dev/sdb1 /mnt/data` |
-| Persistent device mount | Configure a mount in `/etc/fstab` so the file system mounts automatically at boot. Prefer a UUID rather than a `/dev/sdX` path. | `UUID=<uuid> /mnt/data <fstype> defaults 0 0` |
-| `tmpfs` | A memory-backed file system intended for temporary data. Its contents are normally lost at reboot. | `mount -t tmpfs tmpfs /mnt/ramdisk` |
-
-Example temporary `tmpfs` mount:
+| Temporary device mount | Disk, partition, USB device, or volume mounted without `/etc/fstab`; does not persist after unmount or reboot. | `mount /dev/sdb1 /mnt/data` |
+| Persistent device mount | `/etc/fstab` entry mounts automatically at boot; prefer UUIDs to `/dev/sdX`. | `UUID=<uuid> /mnt/data <fstype> defaults 0 0` |
+| `tmpfs` | Memory-backed temporary file system; contents normally disappear at reboot. | `mount -t tmpfs tmpfs /mnt/ramdisk` |
 
 ```bash
 mkdir -p /mnt/ramdisk
 mount -t tmpfs -o size=1G tmpfs /mnt/ramdisk
 df -h /mnt/ramdisk
-```
-
-Unmount the temporary `tmpfs` mount when finished:
-
-```bash
 umount /mnt/ramdisk
 ```
 
 ## Security Baseline Partitioning and Mount Options
 
-Mount-point requirements and required options vary by applicable RHEL version, STIG release, organizational baseline, and system role. Validate the exact current baseline and application requirements before modifying `/etc/fstab`.
+Mount points and options vary by RHEL version, STIG release, organizational baseline, and system role. Validate the current approved baseline and application requirements before changing `/etc/fstab`. The following are common hardening considerations, not universal requirements.
 
-The options below are common hardening considerations, not universal configuration requirements.
-
-| Mount Point | Common hardening options to evaluate | Considerations |
+| Mount Point | Options to evaluate | Considerations |
 |---|---|---|
-| `/boot` | `nodev,nosuid` | Often configured as a separate file system. |
-| `/boot/efi` | `nodev,nosuid,umask=0077,shortname=winnt` | Applicable to UEFI systems using a FAT-based EFI System Partition. |
-| `/home` | `nodev,nosuid,noexec` | Confirm user and application requirements before applying `noexec`. |
-| `/tmp` | `nodev,nosuid,noexec` | Confirm that applications do not require direct execution from `/tmp`. |
-| `/var` | `nodev` | Often configured as a separate file system. |
-| `/var/log` | `nodev,nosuid,noexec` | Often configured separately to protect log storage. |
-| `/var/log/audit` | `nodev,nosuid,noexec` | Often configured separately for audit records. |
+| `/boot` | `nodev,nosuid` | Often separate. |
+| `/boot/efi` | `nodev,nosuid,umask=0077,shortname=winnt` | UEFI systems with a FAT-based EFI System Partition. |
+| `/home` | `nodev,nosuid,noexec` | Confirm user and application requirements before `noexec`. |
+| `/tmp` | `nodev,nosuid,noexec` | Confirm applications do not require direct execution from `/tmp`. |
+| `/var` | `nodev` | Often separate. |
+| `/var/log` | `nodev,nosuid,noexec` | Often separate to protect log storage. |
+| `/var/log/audit` | `nodev,nosuid,noexec` | Often separate for audit records. |
 | `/var/tmp` | `nodev,nosuid,noexec` | Confirm temporary-file and application requirements. |
-| `/dev/shm` | `nodev,nosuid,noexec` | Confirm that applications do not require executable shared memory. |
+| `/dev/shm` | `nodev,nosuid,noexec` | Confirm applications do not require executable shared memory. |
 
 | Task | Command or configuration |
 |---|---|
-| View current mount options | `findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS` |
-| View options for one mount point | `findmnt -T /tmp -o TARGET,SOURCE,FSTYPE,OPTIONS` |
+| View all mount options | `findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS` |
+| View options for one path | `findmnt -T /tmp -o TARGET,SOURCE,FSTYPE,OPTIONS` |
 | Example persistent `/tmp` entry | `UUID=<uuid> /tmp xfs defaults,nodev,nosuid,noexec 0 0` |
 
-> **Note:** Current RHEL STIG content includes partitioning and mount-option findings. Validate the exact requirement against the applicable approved benchmark and organizational baseline; do not apply hardening options solely because they appear in a generic example. 
+> **Note:** Current RHEL STIG content includes partitioning and mount-option findings. Validate each requirement against the applicable approved benchmark and organizational baseline; do not apply options solely because they appear in a generic example.
 
-## Inspecting Files and Directories
+## Inspecting and Navigating
 
 | Task | Command |
 |---|---|
-| Print the current working directory | `pwd` |
-| Display detailed file metadata | `stat /etc/hosts` |
+| Print current directory | `pwd` |
+| Display detailed metadata | `stat /etc/hosts` |
 | Identify file type by content | `file /usr/bin/passwd` |
 | Display SELinux context | `ls -Z /etc/hosts` |
-| Display SELinux context for a directory itself | `ls -dZ /etc` |
-| Display default SELinux file-context rule for a path | `matchpathcon /var/www/html/index.html` |
-
-## Directory Navigation
-
-| Task | Command |
-|---|---|
-| Print the current working directory | `pwd` |
-| Change to the root user's home directory | `cd` |
-| Change to a specific directory | `cd /etc` |
+| Display a directory's own SELinux context | `ls -dZ /etc` |
+| Display the default SELinux context rule for a path | `matchpathcon /var/www/html/index.html` |
+| Change to `root`'s home directory | `cd` |
+| Change to a directory | `cd /etc` |
 | Change to the parent directory | `cd ..` |
 | Change to the previous directory | `cd -` |
 
-## Directory Management
+## Directory Management and Wildcards
 
 | Task | Command |
 |---|---|
 | Create a directory | `mkdir newdir` |
 | Create parent directories as needed | `mkdir -p parent/child/grandchild` |
 | Remove an empty directory | `rmdir directory` |
-| Recursively remove a directory and its contents | `rm -r directory` |
+| Remove a directory recursively | `rm -r directory` |
 | Force recursive removal without prompts | `rm -rf directory` |
 
 {: .warning }
-> **Use `rm -rf` carefully**
->
-> Recursive deletion has no undo operation. Confirm the current directory, target path, and wildcard expansion before running `rm -rf`.
->
-> Prefer a review step before deletion:
+> **Use `rm -rf` carefully.** Recursive deletion has no undo. Confirm the current directory, target path, and wildcard expansion. Prefer a review step:
 >
 > ```bash
 > find /path/to/parent -maxdepth 1 -mindepth 1 -print
 > ```
 
-## Wildcards
-
 | Wildcard | Description | Example |
 |---|---|---|
-| `*` | Matches zero or more characters. | `*.log` |
-| `?` | Matches exactly one character. | `file?.txt` |
-| `[auo]` | Matches one character from the specified set. | `gr[auo]p` |
-| `[a-e]` | Matches one character from the specified range. | `file[a-e]` |
+| `*` | Zero or more characters | `*.log` |
+| `?` | Exactly one character | `file?.txt` |
+| `[auo]` | One character from a set | `gr[auo]p` |
+| `[a-e]` | One character from a range | `file[a-e]` |
 
-> **Note:** The shell expands wildcards before running most commands. Quote wildcard patterns when you want a command, such as `find`, to receive the pattern literally.
+> **Note:** The shell expands wildcards before most commands run. Quote patterns when a command such as `find` must receive the pattern literally.
 
-## Listing Files with `ls`
+## Listing and Managing Files
+
+### `ls`
 
 | Task | Command |
 |---|---|
-| List directory contents | `ls` |
-| Display a long listing | `ls -l` |
-| Show hidden files | `ls -a` |
-| Display a long listing including hidden files | `ls -la` |
-| Display human-readable sizes | `ls -lh` |
-| Sort by time, newest first | `ls -lt` |
-| Sort by time, oldest first | `ls -lrt` |
-| Sort by size, largest first | `ls -lS` |
-| List contents recursively | `ls -R` |
+| List contents | `ls` |
+| Long listing | `ls -l` |
+| Include hidden files | `ls -a` |
+| Long listing with hidden files | `ls -la` |
+| Human-readable sizes | `ls -lh` |
+| Newest first | `ls -lt` |
+| Oldest first | `ls -lrt` |
+| Largest first | `ls -lS` |
+| Recursive listing | `ls -R` |
 | List the directory entry itself | `ls -d /etc/` |
 | Show SELinux context | `ls -Z` |
-| Display a long listing, hidden files, and SELinux context | `ls -laZ` |
+| Long, hidden, and SELinux context | `ls -laZ` |
 
-## Creating, Copying, Moving, and Removing Files
+### Create, Copy, Move, and Remove
 
 | Task | Command |
 |---|---|
-| Create an empty file or update its timestamp | `touch newfile` |
+| Create an empty file or update timestamp | `touch newfile` |
 | Copy a file | `cp source destination` |
 | Copy a directory recursively | `cp -r source_dir destination_dir` |
-| Copy recursively while preserving attributes | `cp -a source destination` |
-| Copy with verbose output | `cp -v source destination` |
-| Copy interactively with overwrite prompts | `cp -i source destination` |
-| Rename or move a file | `mv oldname newname` |
-| Move a file to another directory | `mv file1 /tmp/` |
+| Copy recursively and preserve attributes | `cp -a source destination` |
+| Copy verbosely | `cp -v source destination` |
+| Copy with overwrite prompts | `cp -i source destination` |
+| Rename or move | `mv oldname newname` |
+| Move to another directory | `mv file1 /tmp/` |
 | Remove a file | `rm file1` |
-| Remove a file without prompting | `rm -f file1` |
+| Remove without prompting | `rm -f file1` |
 
 {: .tip }
-> **SELinux context when using `cp` and `mv`**
+> **SELinux contexts with `cp` and `mv`**
 >
-> - A normal `cp` operation generally creates content with the destination directory's expected SELinux context.
-> - `cp -a` preserves source attributes and can preserve the source SELinux context, which might not match the destination path's policy-defined context.
-> - Moving a file within the same file system normally retains the source file's SELinux context.
-> - Use `cp -Z source destination` or `mv -Z source destination` when you want the command to apply the destination's default SELinux context.
-> - Use `restorecon -v /path/to/file` to restore the expected context for an incorrectly labeled file.
-> - Use `restorecon -RFv /path/to/directory` to recursively restore expected contexts under a directory.
-
-Example:
+> - Normal `cp` generally applies the destination directory's expected context.
+> - `cp -a` preserves source attributes, including the source SELinux context when possible; it may not match destination policy.
+> - Moves within the same file system normally retain the source context.
+> - Use `cp -Z` or `mv -Z` to apply the destination's default context.
+> - Use `restorecon -v /path/to/file`, or `restorecon -RFv /path/to/directory`, to restore policy-defined contexts.
 
 ```bash
-# Copy content into the web root with the destination default context
+# Copy using the web root's default context
 cp -Z /tmp/index.html /var/www/html/index.html
 
-# Restore policy-defined labels under the web root
+# Restore policy-defined labels below the web root
 restorecon -RFv /var/www/html
 ```
 
 ## File Search with `find`
 
-Quote wildcard patterns, such as `"*.log"`, so the shell does not expand them before `find` runs.
+Quote wildcard patterns such as `"*.log"` to prevent shell expansion before `find` runs.
 
 | Task | Command |
 |---|---|
-| Find files by name | `find /etc -name "*.conf"` |
-| Find files by name, case-insensitive | `find /etc -iname "*.conf"` |
-| Find files owned by a user | `find / -user <username>` |
-| Find files owned by a group | `find / -group <groupname>` |
-| Find files by UID | `find / -uid <uid>` |
-| Find files by GID | `find / -gid <gid>` |
+| Find by name | `find /etc -name "*.conf"` |
+| Find by name, case-insensitive | `find /etc -iname "*.conf"` |
+| Find files owned by a user or group | `find / -user <username>` / `find / -group <groupname>` |
+| Find by UID or GID | `find / -uid <uid>` / `find / -gid <gid>` |
 | Find regular files larger than 100 MB | `find /var -type f -size +100M` |
 | Find files smaller than 10 KB | `find /path -type f -size -10k` |
-| Find files modified in the last 7 days | `find /path -type f -mtime -7` |
-| Find files modified more than 30 days ago | `find /path -type f -mtime +30` |
-| Find files accessed today | `find /path -type f -atime 0` |
-| Find regular files or directories | `find /path -type f` or `find /path -type d` |
+| Modified in the last 7 days | `find /path -type f -mtime -7` |
+| Modified more than 30 days ago | `find /path -type f -mtime +30` |
+| Accessed today | `find /path -type f -atime 0` |
+| Find regular files or directories | `find /path -type f` / `find /path -type d` |
 | Find files with exact mode `0644` | `find /path -type f -perm 0644` |
-| Find files with the SUID bit set | `find / -xdev -type f -perm -4000` |
-| Find files with the SGID bit set | `find / -xdev -type f -perm -2000` |
+| Find SUID files | `find / -xdev -type f -perm -4000` |
+| Find SGID files | `find / -xdev -type f -perm -2000` |
 | Find world-writable files | `find / -xdev -type f -perm -002` |
 | Run a read-only command against matches | `find /var/log -name "*.log" -exec ls -lh {} +` |
-| Request confirmation before running a command for each match | `find /path -name "*.tmp" -ok rm -- {} \;` |
+| Confirm each action | `find /path -name "*.tmp" -ok rm -- {} \;` |
 | Delete matching files | `find /tmp -type f -mtime +30 -delete` |
 
 {: .warning }
-> **Destructive `find` actions**
->
-> Review search results using the same criteria before using `-delete` or `-exec rm`.
->
-> For example, first run:
+> **Destructive `find` actions:** Before `-delete` or `-exec rm`, review the equivalent results:
 >
 > ```bash
 > find /tmp -type f -mtime +30 -print
 > ```
 >
-> Review the results, then run the equivalent command with `-delete` only when authorized.
+> Run the command with `-delete` only after review and authorization.
 
-## Hard Links and Symbolic Links
+## Hard and Symbolic Links
 
 | Task | Command |
 |---|---|
@@ -381,105 +324,88 @@ Quote wildcard patterns, such as `"*.log"`, so the shell does not expand them be
 | Create a symbolic link | `ln -s /path/to/target /path/to/symlink` |
 | Remove a link | `rm link` |
 | Inspect link target and metadata | `ls -l link` |
-| Display the path stored in a symbolic link | `readlink link` |
-| Resolve a symbolic link to its canonical path | `readlink -f link` |
+| Display a symbolic link's stored path | `readlink link` |
+| Resolve to a canonical path | `readlink -f link` |
 
 | Feature | Hard Link: `ln` | Symbolic Link: `ln -s` |
 |---|---|---|
-| Points to | The same inode and underlying file data. | A file-system path. |
-| Cross file systems | No. | Yes. |
-| Link to directories | Normally no. | Yes. |
-| If the original path is deleted | Data remains available through the hard link. | The link becomes broken or dangling. |
-| Typical use | Make one file available at multiple paths without duplicating data. | Administrative links, directory links, versioned paths, and cross-file-system links. |
+| Points to | Same inode and file data | File-system path |
+| Cross file systems | No | Yes |
+| Link to directories | Normally no | Yes |
+| Original path deleted | Data remains through the hard link | Link becomes broken/dangling |
+| Typical use | Multiple paths without duplicating data | Administrative, directory, versioned, and cross-file-system links |
 
-### Link Management Considerations
+### Link Considerations
 
-- Use absolute paths for symbolic links when practical.
-- Relative symbolic-link targets are evaluated relative to the symbolic link's directory.
-- Do not add a trailing slash when removing a symbolic link to a directory.
+- Prefer absolute symbolic-link paths when practical.
+- Relative targets are evaluated from the symbolic link's directory.
+- Do not use a trailing slash when removing a symbolic link to a directory.
 - Use `rm mylink` or `unlink mylink`; do not use `rm -rf mylink/`.
-- Disk space associated with a hard-linked file is released only after the link count reaches zero and no process still has the file open.
+- Hard-linked disk space is released only when the link count is zero and no process still has the file open.
 
 ## Archiving with `tar`
 
-### Common Archive Operations
+### Common Operations
 
 | Task | Command |
 |---|---|
 | Create an uncompressed archive of `/etc` | `tar -cvf archive.tar -C / etc` |
 | Extract an uncompressed archive | `tar -xvf archive.tar` |
-| Extract an archive to a directory | `tar -xvf archive.tar -C /tmp/restore` |
+| Extract to a directory | `tar -xvf archive.tar -C /tmp/restore` |
 | List archive contents | `tar -tvf archive.tar` |
-| Append a file to an uncompressed archive | `tar -rvf archive.tar newfile` |
+| Append to an uncompressed archive | `tar -rvf archive.tar newfile` |
 | Update an uncompressed archive with newer files | `tar -uvf archive.tar /home` |
-| Create a gzip-compressed archive | `tar -czvf archive.tar.gz -C / etc` |
-| Extract a gzip-compressed archive | `tar -xzvf archive.tar.gz` |
-| Create a bzip2-compressed archive | `tar -cjvf archive.tar.bz2 -C / etc` |
-| Extract a bzip2-compressed archive | `tar -xjvf archive.tar.bz2` |
-| Create an xz-compressed archive | `tar -cJvf archive.tar.xz -C / etc` |
-| Extract an xz-compressed archive | `tar -xJvf archive.tar.xz` |
-| List gzip archive contents without extracting | `tar -tzvf archive.tar.gz` |
-| Create an archive that preserves SELinux contexts and extended attributes | `tar --selinux --xattrs -czvf archive.tar.gz -C / etc` |
-
-### `tar` Options
+| Create gzip archive | `tar -czvf archive.tar.gz -C / etc` |
+| Extract gzip archive | `tar -xzvf archive.tar.gz` |
+| Create bzip2 archive | `tar -cjvf archive.tar.bz2 -C / etc` |
+| Extract bzip2 archive | `tar -xjvf archive.tar.bz2` |
+| Create xz archive | `tar -cJvf archive.tar.xz -C / etc` |
+| Extract xz archive | `tar -xJvf archive.tar.xz` |
+| List gzip archive contents | `tar -tzvf archive.tar.gz` |
+| Preserve SELinux contexts and extended attributes | `tar --selinux --xattrs -czvf archive.tar.gz -C / etc` |
 
 | Option | Description |
 |---|---|
-| `c` | Create an archive. |
-| `x` | Extract an archive. |
-| `t` | List archive contents. |
-| `v` | Display verbose output. |
-| `f` | Specify the archive filename. |
-| `z` | Use gzip compression. |
-| `j` | Use bzip2 compression. |
-| `J` | Use xz compression. |
-| `C` | Change to a specified directory before processing paths. |
-| `r` | Append files to an uncompressed archive. |
-| `u` | Update an uncompressed archive with newer files. |
-| `--selinux` | Preserve or restore SELinux security contexts when supported. |
+| `c` / `x` / `t` | Create / extract / list. |
+| `v` / `f` | Verbose output / archive filename. |
+| `z` / `j` / `J` | gzip / bzip2 / xz compression. |
+| `C` | Change to a directory before processing paths. |
+| `r` / `u` | Append / update an uncompressed archive. |
+| `--selinux` | Preserve or restore SELinux contexts when supported. |
 | `--xattrs` | Preserve extended attributes when supported. |
 
 {: .warning }
-> **Inspect archives before extraction**
->
-> List archive contents before extracting:
->
-> ```bash
-> tar -tvf archive.tar
-> ```
->
-> Extract untrusted or unfamiliar archives into an empty staging directory before restoring content into system paths.
+> **Inspect before extraction:** Run `tar -tvf archive.tar` before extracting. Extract untrusted or unfamiliar archives into an empty staging directory before restoring content into system paths.
 
 {: .tip }
-> When archiving content that requires SELinux contexts or other extended attributes, use `tar --selinux --xattrs` during archive creation and extraction as appropriate. If restored content should use the destination path's default labels instead, use `restorecon` after extraction.
+> For content requiring SELinux contexts or extended attributes, use `tar --selinux --xattrs` during creation and extraction as appropriate. If restored files should receive the destination path's default labels, run `restorecon` after extraction.
 
 ## Compression Tools
 
-| Use case | Recommended command | Notes |
+| Use case | Command | Notes |
 |---|---|---|
-| General-purpose single-file compression | `gzip file` | Compresses `file` and removes the uncompressed source by default. |
-| Compress while retaining the original file | `gzip -k file` | Creates `file.gz` and retains the source file. |
-| Decompress a gzip file | `gunzip file.gz` | Restores the original file. |
-| Maximum compression ratio for long-term archives | `xz file` | Usually creates smaller files than gzip but is slower and more CPU-intensive. |
-| Decompress an xz file | `unxz file.xz` | Restores the original file. |
-| Compatibility with existing bzip2 archives | `bzip2 file` | Use when required by an established workflow or existing archive format. |
-| Decompress a bzip2 file | `bunzip2 file.bz2` | Restores the original file. |
+| General single-file compression | `gzip file` | Compresses `file` and removes the uncompressed source by default. |
+| Compress and retain source | `gzip -k file` | Creates `file.gz` and keeps `file`. |
+| Decompress gzip | `gunzip file.gz` | Restores the original file. |
+| Long-term, maximum-ratio compression | `xz file` | Usually smaller than gzip but slower and more CPU-intensive. |
+| Decompress xz | `unxz file.xz` | Restores the original file. |
+| Existing bzip2 workflow/archive compatibility | `bzip2 file` | Use when required by established workflows or archive format. |
+| Decompress bzip2 | `bunzip2 file.bz2` | Restores the original file. |
 
 ## Important Tips
 
-- Prefer `findmnt` over `mount` when inspecting mounted file systems.
-- Use `findmnt -T` to identify the file system containing a path.
-- Use `findmnt -M` to verify that a directory itself is an exact mount point.
-- Create a mount-point directory before mounting a device when necessary.
-- Prefer UUIDs rather than `/dev/sdX` names for persistent `/etc/fstab` entries.
+- Prefer `findmnt` to `mount` for inspecting mounted file systems.
+- Use `findmnt -T` for the file system containing a path; use `findmnt -M` to verify an exact mount point.
+- Create mount-point directories before mounting when needed.
+- Prefer UUIDs for persistent `/etc/fstab` entries.
 - Back up, validate, and test `/etc/fstab` before rebooting.
-- Use `du -x` when troubleshooting capacity on a specific mounted file system.
-- Use `cp -a` when you need to preserve permissions, timestamps, symbolic links, and SELinux context when possible.
-- Use `restorecon` after moving or restoring content when the content should inherit the destination path's policy-defined SELinux context.
+- Use `du -x` for capacity troubleshooting on one mounted file system.
+- Use `cp -a` to preserve permissions, timestamps, symbolic links, and SELinux context when possible.
+- Use `restorecon` after moving or restoring files that should receive destination policy-defined contexts.
 - Use `rm -rf`, `find -delete`, and `find -exec rm` only after confirming the target set.
-- Inspect an archive with `tar -tvf archive.tar` before extracting it.
+- Inspect archives with `tar -tvf archive.tar` before extraction.
 - Do not use a trailing slash when removing a symbolic link to a directory.
-- Use `gzip` as the normal default; use `xz` when smaller archive size justifies slower compression and extraction.
+- Use `gzip` by default; use `xz` when smaller files justify slower compression and extraction.
 
 ## References
 
