@@ -8,103 +8,85 @@ nav_order: 20
 
 # fapolicyd: File Access Policy Daemon
 
-Application allow-listing, trusted-file management, rule creation, and troubleshooting.
+Application allow-listing, trusted-file management, rules, and troubleshooting.
 
-> **Scope:** RHEL 8.6–10 systems using the `rules.d/`, `trust.d/`, `fagenrules`, and `fapolicyd-cli` workflow.
->
+> **Scope:** RHEL 8.6–10 systems using `rules.d/`, `trust.d/`, `fagenrules`, and `fapolicyd-cli`.  
 > **Administrative workflow:** Run configuration changes from the root shell after `sudo -i`.
 
 {: .important }
-> `fapolicyd` restricts unauthorized application execution for regular users. It does not block `root` from executing unauthorized applications.
->
-> Test enforcement behavior with an approved non-root account.
+> `fapolicyd` restricts unauthorized application execution for regular users; it does not block `root` from executing unauthorized applications. Test enforcement with an approved non-root account.
 
 ## Overview
 
-`fapolicyd` is an application allow-listing daemon. When a process opens or executes a file, the kernel sends a fanotify event to `fapolicyd`. The daemon evaluates the request against ordered rules and trust data.
+`fapolicyd` is an application allow-listing daemon. The kernel sends file-open and execution fanotify events to it; it evaluates ordered rules and trust data.
 
-`fapolicyd` can use:
+It supports:
 
 - RPM database trust for RPM-managed software.
-- Local trust files for approved non-RPM software.
-- Allow or deny rules for specific processes, files, directories, hashes, and file types.
-- Integrity checking by path, size, SHA-256 hash, or IMA.
-
-## Components
+- Local trust files for approved non-RPM content.
+- Allow/deny rules for processes, users, paths, directories, hashes, and file types.
+- Integrity checks by path, size, SHA-256 hash, or IMA.
 
 | Component | Purpose |
 |---|---|
-| `fapolicyd` | Service that evaluates fanotify events. |
+| `fapolicyd` | Evaluates fanotify events. |
 | `fapolicyd-cli` | Trust, rule, configuration, and diagnostic utility. |
 | `fagenrules` | Compiles `/etc/fapolicyd/rules.d/` into `compiled.rules`. |
-| `rpm-plugin-fapolicyd` | Synchronizes RPM package changes with the trust database. |
+| `rpm-plugin-fapolicyd` | Synchronizes RPM changes with the trust database. |
 
 ## Trust Model
 
-| Software Type | Trust Status |
+| Software or rule | Result |
 |---|---|
-| RPM-managed software installed through `dnf` or `rpm` | Trusted through the RPM database. |
+| RPM-managed software installed by `dnf` or `rpm` | Trusted through RPM database. |
 | Custom scripts, binaries, and application files | Untrusted by default. |
-| Files added to `fapolicyd.trust` or `trust.d/` | Locally trusted. |
-| Files matched by a rule without `trust=` | Allowed or denied according to the rule, regardless of trust state. |
+| Files in `fapolicyd.trust` or `trust.d/` | Locally trusted. |
+| Rule without `trust=` | Allowed or denied by the rule regardless of trust state. |
 
-Use trust files for stable custom files. Use narrow rules for frequently changing or intentionally untrusted files.
+Use trust files for stable custom content; use narrow rules for frequently changing or intentionally untrusted content.
 
 ```bash
-# Load local trust-file changes
 fapolicyd-cli --update
 ```
 
-## Configuration Locations
+## Configuration Locations and Rule Order
 
 | Location | Purpose |
 |---|---|
-| `/etc/fapolicyd/fapolicyd.conf` | Daemon configuration, including integrity and permissive modes. |
+| `/etc/fapolicyd/fapolicyd.conf` | Daemon settings, including integrity and permissive mode. |
 | `/etc/fapolicyd/fapolicyd.trust` | Local trusted-file entries. |
-| `/etc/fapolicyd/trust.d/` | Additional named trust files. |
-| `/etc/fapolicyd/rules.d/` | Source allow/deny rule files. |
-| `/etc/fapolicyd/compiled.rules` | Generated active ruleset; do not edit directly. |
+| `/etc/fapolicyd/trust.d/` | Named additional trust files. |
+| `/etc/fapolicyd/rules.d/` | Source allow/deny rules. |
+| `/etc/fapolicyd/compiled.rules` | Generated active rules; do not edit directly. |
 
-## Rule Processing and Order
+`fagenrules` processes `rules.d/` files in numeric filename order. `fapolicyd` evaluates compiled rules top-to-bottom using **first-match-wins**.
 
-`fagenrules` merges rule files from `/etc/fapolicyd/rules.d/` in numeric filename order. `fapolicyd` evaluates the compiled rules from top to bottom using **first-match-wins**.
-
-> **Rule-order principle:** A specific allow rule must appear before the broader deny rule it is intended to override.
-
-View active rules:
+> A specific allow rule must appear before the broader deny rule it overrides.
 
 ```bash
 fapolicyd-cli --list
 nl -ba /etc/fapolicyd/compiled.rules
 ```
 
-### Typical RHEL Rule Ordering
+Typical rule files vary by RHEL version and local policy; inspect the actual host.
 
-Installed rule files can vary by RHEL version and local policy. Review the actual host configuration rather than assuming every file exists.
+| Typical order | Category |
+|---:|---|
+| `10` | Language rules |
+| `20` | Dracut rules |
+| `21` | Authorized updater rules |
+| `30` | Pattern rules |
+| `40` | ELF rules |
+| `41` | Shared-object rules |
+| `42` | Trusted ELF rules |
+| `70` | Trusted language rules |
+| `72` | Shell rules |
+| `90` | Deny-execute rules |
+| `95` | Allow-open rules |
 
-| Typical Order | Rule Category | Purpose |
-|---:|---|---|
-| `10` | Language rules | Interpreters and language-based applications. |
-| `20` | Dracut rules | Initramfs and Dracut activity. |
-| `21` | Updater rules | Authorized software-update activity. |
-| `30` | Pattern rules | Recognized execution patterns. |
-| `40` | ELF rules | Native compiled Linux executables. |
-| `41` | Shared-object rules | Shared libraries, commonly `.so` files. |
-| `42` | Trusted ELF rules | Trusted native executables. |
-| `70` | Trusted language rules | Trusted scripts and language runtimes. |
-| `72` | Shell rules | Shell execution and shell scripts. |
-| `90` | Deny-execute rules | General execution denials. |
-| `95` | Allow-open rules | Allowed file-open activity. |
-
-### ELF Rules
-
-**ELF** means Executable and Linkable Format, the binary format used by native Linux executables and shared libraries.
-
-ELF rules apply to compiled programs, such as C or C++ binaries. They do not describe interpreted scripts such as Bash or Python source files.
+**ELF** is the native Linux executable/shared-library format. ELF rules apply to compiled programs, not interpreted Bash or Python source files.
 
 ## Rule Syntax
-
-Rules use this format:
 
 ```text
 decision permission subject : object
@@ -112,181 +94,129 @@ decision permission subject : object
 
 | Component | Meaning |
 |---|---|
-| Decision | Allow or deny result, optionally with logging. |
-| Permission | File action being evaluated. |
+| Decision | Allow or deny, optionally with logging. |
+| Permission | Requested file action. |
 | Subject | Requesting process or user. |
 | Object | Target file or directory. |
-
-Example:
 
 ```text
 allow perm=execute exe=/usr/bin/bash trust=1 : path=/opt/myapp/bin/task.sh trust=0
 ```
 
-This allows trusted `/usr/bin/bash` to execute the specified untrusted script.
+This permits trusted Bash to execute the specified untrusted script.
 
 ### Decisions and Permissions
 
 | Field | Values | Meaning |
 |---|---|---|
-| Decision | `allow`, `allow_audit`, `allow_syslog`, `allow_log` | Permit the request, optionally logging it. |
-| Decision | `deny`, `deny_audit`, `deny_syslog`, `deny_log` | Block the request, optionally logging it. |
-| Permission | `perm=open` | File-open request, including libraries and scripts opened by interpreters. |
-| Permission | `perm=execute` | Execute request. |
+| Decision | `allow`, `allow_audit`, `allow_syslog`, `allow_log` | Permit, optionally logging. |
+| Decision | `deny`, `deny_audit`, `deny_syslog`, `deny_log` | Block, optionally logging. |
+| Permission | `perm=open` | File-open request, including interpreter-opened libraries and scripts. |
+| Permission | `perm=execute` | Execution request. |
 | Permission | `perm=any` | Open or execute request. |
 
-### Common Rule Attributes
+### Rule Attributes
 
-| Side | Attribute | Purpose | Example |
-|---|---|---|---|
-| Subject | `all` | Match any requesting process. | `all` |
-| Subject | `exe=` | Match executable path. | `exe=/usr/bin/bash` |
-| Subject | `comm=` | Match process name. | `comm=bash` |
-| Subject | `uid=` / `gid=` | Match effective user or group ID. | `uid=48` |
-| Subject | `auid=` | Match original login identity. | `auid=1000` |
-| Subject | `trust=` | Match trust state of requesting executable. | `trust=1` |
-| Subject | `pattern=` | Match execution pattern. | `pattern=ld_so` |
-| Object | `all` | Match any target. | `all` |
-| Object | `path=` | Match one exact path. | `path=/opt/myapp/bin/tool` |
-| Object | `dir=` | Match files below a directory. Use a trailing slash. | `dir=/opt/myapp/scripts/` |
-| Object | `ftype=` | Match the fapolicyd MIME type. | `ftype=text/x-shellscript` |
-| Object | `sha256hash=` | Match one SHA-256 file hash. | `sha256hash=<hash>` |
-| Object | `trust=` | Match target-file trust state. | `trust=0` |
+| Side | Attribute | Purpose |
+|---|---|---|
+| Subject | `all` | Any requesting process. |
+| Subject | `exe=` / `comm=` | Executable path / process name. |
+| Subject | `uid=` / `gid=` / `auid=` | Effective user/group ID / original login identity. |
+| Subject | `trust=` | Requesting executable trust state. |
+| Subject | `pattern=` | Execution pattern, such as `pattern=ld_so`. |
+| Object | `all` | Any target. |
+| Object | `path=` | Exact target path. |
+| Object | `dir=` | Files below a directory; use trailing slash. |
+| Object | `ftype=` | fapolicyd MIME type. |
+| Object | `sha256hash=` | Specific SHA-256 file hash. |
+| Object | `trust=` | Target-file trust state. |
 
 ## Rules, Trust, and Hashes
 
-A rule can match a file path without checking whether the file is trusted:
-
 ```text
+# Match path only; no trust requirement
 allow perm=execute all : path=/opt/example/app
-```
 
-Require the target file to be trusted:
-
-```text
+# Require trusted target
 allow perm=execute all : path=/opt/example/app trust=1
-```
 
-Allow execution of any trusted target:
-
-```text
+# Allow any trusted target
 allow perm=execute all : all trust=1
-```
 
-Allow a specific trusted interpreter to run an untrusted script:
-
-```text
+# Trusted interpreter runs an untrusted script
 allow perm=execute exe=/usr/bin/bash trust=1 : path=/opt/myapp/bin/task.sh trust=0
-```
 
-Allow one known file version by SHA-256 hash:
-
-```text
+# Permit one known file version
 allow perm=execute all : sha256hash=<approved-sha256-hash>
 ```
 
-> **Note:** `path=` and `dir=` identify file locations; they do not establish trust. Add `trust=1` when policy requires trust validation.
+> `path=` and `dir=` identify locations; they do not establish trust. Add `trust=1` when policy requires trust validation.
 
 ## Create and Apply Rules
 
-Create local rules with numeric prefixes that place them before the deny rule they must override.
+Use numeric names that place local allow rules before applicable deny rules.
 
 ```bash
 vi /etc/fapolicyd/rules.d/71-myapp.rules
 ```
 
-Example script rule:
-
 ```text
 allow perm=execute exe=/usr/bin/bash trust=1 : path=/opt/myapp/bin/task.sh trust=0
 ```
 
-Check the file type before using `ftype=`:
-
 ```bash
+# Determine MIME type before using ftype=
 fapolicyd-cli --ftype /opt/myapp/bin/task.sh
-```
 
-Compile and apply changes:
-
-```bash
-# Check whether source rules differ from compiled.rules
+# Check, compile, reload, and validate
 fagenrules --check
-
-# Compile source files into compiled.rules
 fagenrules --load
-
-# Reload the active compiled rules
 fapolicyd-cli --reload-rules
-
-# Validate configuration and review active rules
 fapolicyd-cli --check-config
 fapolicyd-cli --list
 ```
 
 ## Manage Trusted Files
 
-Use a named trust file for each application or directory tree.
+Use named trust files for each application or stable directory tree.
 
 ```bash
-# Add one stable file to /etc/fapolicyd/trust.d/myapp
+# Add a file or all current files under a directory
 fapolicyd-cli --file add /opt/myapp/bin/tool --trust-file myapp
-
-# Add all current files beneath a stable directory
 fapolicyd-cli --file add /opt/myapp/ --trust-file myapp
-
-# Load trust-file changes
 fapolicyd-cli --update
-```
 
-A trust entry includes the file path, file size, and SHA-256 hash.
-
-After an approved update, refresh trust records:
-
-```bash
-# Refresh one file
+# Refresh after approved changes
 fapolicyd-cli --file update /opt/myapp/bin/tool
-
-# Refresh all locally trusted files
 fapolicyd-cli --file update
-
-# Load updated trust records
 fapolicyd-cli --update
-```
 
-Remove a trust entry:
-
-```bash
+# Remove trust
 fapolicyd-cli --file delete /opt/myapp/bin/tool --trust-file myapp
 fapolicyd-cli --update
-```
 
-Verify trust data:
-
-```bash
+# Verify
 fapolicyd-cli --check-trustdb
 fapolicyd-cli --dump-db
 ```
 
+Trust records include file path, size, and SHA-256 hash.
+
 {: .note }
-> Adding a directory records files present when the command runs. New or modified files require a trust-file update.
+> Adding a directory records only files present at that time. New or changed files require trust-record updates.
 >
-> Do not broadly trust frequently changing directories. Use a narrow rule when trust data would become stale quickly.
+> Do not broadly trust frequently changing directories; use narrow rules when trust data would quickly become stale.
 
-## Choose Trust or Rules
-
-| Requirement | Preferred Method |
+| Requirement | Preferred method |
 |---|---|
-| Stable custom binary or script | Add the file to a named trust file. |
-| Stable application directory | Add the directory to a named trust file. |
-| Frequently changing files | Add a narrow `dir=` or `path=` rule. |
-| One approved file version | Use `sha256hash=`. |
-| Untrusted script called by a trusted interpreter | Use `exe=`, subject `trust=1`, and object `path=` or `dir=`. |
-| Require target trust | Use object `trust=1`. |
+| Stable custom file | Named trust-file entry. |
+| Stable application tree | Named trust-file directory entry. |
+| Frequently changing files | Narrow `dir=` or `path=` rule. |
+| One approved version | `sha256hash=` rule. |
+| Untrusted script run by trusted interpreter | `exe=`, subject `trust=1`, and object `path=` or `dir=`. |
+| Require target trust | Object `trust=1`. |
 
 ## Integrity Checking
-
-The `integrity` option controls how trusted files are validated.
 
 ```bash
 grep -E '^[[:space:]]*integrity[[:space:]]*=' \
@@ -295,12 +225,10 @@ grep -E '^[[:space:]]*integrity[[:space:]]*=' \
 
 | Value | Behavior |
 |---|---|
-| `none` | Trust based on file path; default behavior. |
-| `size` | Compare current size to the trust record. |
-| `sha256` | Compare current SHA-256 hash to the trust record. |
-| `ima` | Validate against IMA data; requires separately configured IMA support. |
-
-Configure SHA-256 integrity checking:
+| `none` | Path-based trust; default behavior. |
+| `size` | Compare current file size with trust record. |
+| `sha256` | Compare current SHA-256 hash with trust record. |
+| `ima` | Validate against IMA data; requires configured IMA support. |
 
 ```bash
 vi /etc/fapolicyd/fapolicyd.conf
@@ -310,19 +238,17 @@ vi /etc/fapolicyd/fapolicyd.conf
 integrity = sha256
 ```
 
-Apply the change:
-
 ```bash
 systemctl restart fapolicyd
 systemctl status fapolicyd
 ```
 
 {: .warning }
-> `sha256` provides stronger validation than `size` or `none`, but requires current trust records. Test before broad deployment.
+> `sha256` offers stronger validation than `size` or `none`, but requires current trust records. Test before broad deployment.
 
 ## Permissive Mode
 
-Use permissive mode only while developing or troubleshooting rules.
+Use only during rule development or troubleshooting.
 
 ```bash
 vi /etc/fapolicyd/fapolicyd.conf
@@ -332,13 +258,11 @@ vi /etc/fapolicyd/fapolicyd.conf
 permissive = 1
 ```
 
-Apply the change:
-
 ```bash
 systemctl restart fapolicyd
 ```
 
-Return to enforcement after testing:
+Return to enforcement:
 
 ```ini
 permissive = 0
@@ -349,11 +273,9 @@ systemctl restart fapolicyd
 ```
 
 {: .warning }
-> Do not leave `fapolicyd` in permissive mode after testing.
+> Do not leave `fapolicyd` permissive after testing.
 
 ## Troubleshoot Denials
-
-Search recent fapolicyd audit events:
 
 ```bash
 ausearch -ts recent -m fanotify -i
@@ -367,30 +289,24 @@ auid=<uid> exe=<requesting-executable> \
 path=<target-path> ftype=<file-type> trust=<0-or-1>
 ```
 
-Use the denial to identify:
-
 | Field | Use |
 |---|---|
-| `rule=` | Matching compiled rule number. |
-| `perm=` | Required permission: `open` or `execute`. |
-| `exe=` | Requesting executable. |
-| `path=` | Target file. |
-| `ftype=` | Target MIME type. |
-| `trust=` | Trust state of subject or object. |
+| `rule=` | Matching compiled-rule number. |
+| `perm=` | Required `open` or `execute` permission. |
+| `exe=` / `path=` | Requesting executable / denied target. |
+| `ftype=` / `trust=` | Target MIME type / subject or object trust state. |
 
 Troubleshooting sequence:
 
-1. Identify the matching rule and denied target.
+1. Identify the denied target and matching rule.
 2. Review `fapolicyd-cli --list`.
-3. Check the file type with `fapolicyd-cli --ftype <path>`.
-4. Determine whether the file should be trusted or allowed by a narrow rule.
-5. Place the allow rule before the matching deny rule.
+3. Check type: `fapolicyd-cli --ftype <path>`.
+4. Determine whether a trust entry or narrow rule is appropriate.
+5. Place an allow rule before the matching deny rule.
 6. Run `fagenrules --load` and `fapolicyd-cli --reload-rules`.
 7. Retest with an approved non-root account.
 
 ### Temporary Real-Time Debugging
-
-For a short troubleshooting session:
 
 ```bash
 systemctl stop fapolicyd
@@ -399,32 +315,28 @@ fapolicyd --debug-deny --permissive
 
 Reproduce the issue, review output, then stop the foreground process with `Ctrl-c`.
 
-Restore normal service management:
-
 ```bash
 systemctl start fapolicyd
 systemctl status fapolicyd
 ```
 
 {: .warning }
-> Running `fapolicyd` manually disables normal service management for that troubleshooting session. Perform this only from a console or approved maintenance session, and restore the service immediately after testing.
+> Manual foreground execution disables normal service management for the session. Use only from a console or approved maintenance session and restore the service immediately afterward.
 
 ## Quick Reference
 
 | Task | Command |
 |---|---|
-| Check service status | `systemctl status fapolicyd` |
-| List active rules in order | `fapolicyd-cli --list` |
-| View compiled rules | `nl -ba /etc/fapolicyd/compiled.rules` |
-| Check rule changes | `fagenrules --check` |
-| Compile rules | `fagenrules --load` |
+| Service status | `systemctl status fapolicyd` |
+| List active rules | `fapolicyd-cli --list` |
+| View numbered compiled rules | `nl -ba /etc/fapolicyd/compiled.rules` |
+| Check/compile rules | `fagenrules --check`; `fagenrules --load` |
 | Reload rules | `fapolicyd-cli --reload-rules` |
 | Check file type | `fapolicyd-cli --ftype /path/to/file` |
-| Add trusted file or directory | `fapolicyd-cli --file add /path --trust-file <name>` |
+| Add trusted file/directory | `fapolicyd-cli --file add /path --trust-file <name>` |
 | Refresh trust records | `fapolicyd-cli --file update [/path]` |
-| Load trust updates | `fapolicyd-cli --update` |
-| Check trust database | `fapolicyd-cli --check-trustdb` |
-| Check daemon configuration | `fapolicyd-cli --check-config` |
+| Load trust changes | `fapolicyd-cli --update` |
+| Check trust database/configuration | `fapolicyd-cli --check-trustdb`; `fapolicyd-cli --check-config` |
 | Search recent denials | `ausearch -ts recent -m fanotify -i` |
 
 ## References
