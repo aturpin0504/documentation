@@ -18,6 +18,7 @@ Scheduled jobs with `crond`, `run-parts`, and anacron.
 `crond` evaluates schedules every minute and runs matching jobs as the designated user.
 
 ```bash
+# Check status, enable at boot, and inspect current-boot logs
 systemctl status crond
 systemctl enable --now crond
 journalctl -u crond -b
@@ -118,12 +119,14 @@ This runs at 04:30 on the first and fifteenth and every Friday.
 Cron has a minimal environment. Define required values at the top of the crontab:
 
 ```cron
+# Explicit environment variables for cron jobs
 SHELL=/bin/bash
 HOME=/root
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MAILTO=root
 CRON_TZ=UTC
 
+# Run daily at 02:00 UTC
 0 2 * * * /usr/local/sbin/example-maintenance
 ```
 
@@ -151,6 +154,7 @@ crontab -r -u <username>
 ## Create a System Cron Job
 
 ```bash
+# Create the system cron drop-in file
 cat > /etc/cron.d/example-maintenance <<'EOF'
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -159,10 +163,12 @@ MAILTO=root
 15 2 * * * root /usr/local/sbin/example-maintenance
 EOF
 
+# Set ownership, permissions, and SELinux context
 chown root:root /etc/cron.d/example-maintenance
 chmod 0644 /etc/cron.d/example-maintenance
 restorecon -v /etc/cron.d/example-maintenance
 
+# Verify file metadata, contents, and crond logs
 ls -lZ /etc/cron.d/example-maintenance
 cat /etc/cron.d/example-maintenance
 journalctl -u crond --since today
@@ -193,6 +199,7 @@ vi /etc/cron.daily/example-maintenance
 ```
 
 ```bash
+# Set ownership, executable permissions, and SELinux context
 chown root:root /etc/cron.daily/example-maintenance
 chmod 0755 /etc/cron.daily/example-maintenance
 restorecon -v /etc/cron.daily/example-maintenance
@@ -203,6 +210,7 @@ run-parts --test /etc/cron.daily
 # Test directly
 /etc/cron.daily/example-maintenance
 
+# Verify permissions and SELinux label
 ls -lZ /etc/cron.daily/example-maintenance
 ```
 
@@ -216,6 +224,7 @@ ls -lZ /etc/cron.daily/example-maintenance
 Optional installation method for an existing script:
 
 ```bash
+# Install the script with root ownership and 0755 permissions
 install -o root -g root -m 0755 \
   ./example-maintenance \
   /etc/cron.daily/example-maintenance
@@ -236,6 +245,7 @@ For standard maintenance, place executable scripts in periodic directories. Chan
 Typical RHEL systems use anacron and `run-parts` for daily, weekly, and monthly directories; do not add a separate anacron entry for a script already in one of those locations.
 
 ```bash
+# Verify anacron package and configuration
 rpm -q cronie-anacron
 cat /etc/anacrontab
 cat /etc/cron.hourly/0anacron
@@ -248,17 +258,21 @@ cat /etc/cron.d/0hourly
 ## Operational Checks
 
 ```bash
+# Cron daemon status
 systemctl status crond
 
+# User and system crontabs
 crontab -l
 cat /etc/crontab
 ls -la /etc/cron.d/
 
+# Periodic script directories
 ls -la /etc/cron.hourly/
 ls -la /etc/cron.daily/
 ls -la /etc/cron.weekly/
 ls -la /etc/cron.monthly/
 
+# Anacron schedule and today's cron logs
 cat /etc/anacrontab
 journalctl -u crond --since today
 ```

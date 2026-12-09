@@ -156,9 +156,12 @@ Use `sed` to select, replace, or delete text without opening an editor. Without 
 Preview, save, compare, then replace:
 
 ```bash
+# Preview changes, write to a temporary file, and review the diff
 sed 's/old/new/g' file
 sed 's/old/new/g' file > file-new
 diff -u file file-new
+
+# Back up original, overwrite in place, and remove temporary file
 cp -a file file.bak
 cat file-new > file
 rm -f file-new
@@ -176,6 +179,7 @@ rm -f file-new
 > **Recommendation:** For routine changes requiring rollback, use:
 >
 > ```bash
+> # Edit in place while saving a .bak backup
 > sed -i.bak 's/old/new/g' file
 > ```
 >

@@ -108,6 +108,7 @@ Linux or AD login → SELinux user → SELinux role → SELinux type
 | `sysadm_u` | `sysadm_r:sysadm_t` | Direct SELinux administrator session. |
 
 ```bash
+# Inspect SELinux login mappings, users, and current context
 semanage login -l
 semanage user -l
 id -Z
@@ -245,6 +246,7 @@ staff_u:staff_r:staff_t:<level>
 ```
 
 ```bash
+# Elevate to root and verify sysadm_t transition and sudo rights
 sudo -i
 id -Z
 sudo -l
@@ -307,6 +309,7 @@ semanage fcontext -l | grep /web
 ## Port Labels
 
 ```bash
+# List, add, modify, or delete SELinux port labels
 semanage port -l | grep ssh_port_t
 
 semanage port -a -t ssh_port_t -p tcp 2022
@@ -321,6 +324,7 @@ semanage port -d -p tcp 2022
 Booleans enable or disable existing policy behavior without custom modules.
 
 ```bash
+# List, filter, query, and persistently set SELinux booleans
 getsebool -a
 getsebool -a | grep httpd
 getsebool <boolean>
@@ -353,6 +357,7 @@ setenforce 1
 Optional diagnostic tooling:
 
 ```bash
+# Install setroubleshoot-server and review denial analysis
 dnf install -y setroubleshoot-server
 journalctl -t setroubleshoot -b
 ```

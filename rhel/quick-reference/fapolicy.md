@@ -64,6 +64,7 @@ fapolicyd-cli --update
 > A specific allow rule must appear before the broader deny rule it overrides.
 
 ```bash
+# Display active rules and inspect compiled rule order
 fapolicyd-cli --list
 nl -ba /etc/fapolicyd/compiled.rules
 ```
@@ -239,6 +240,7 @@ integrity = sha256
 ```
 
 ```bash
+# Restart fapolicyd and verify status
 systemctl restart fapolicyd
 systemctl status fapolicyd
 ```
@@ -309,6 +311,7 @@ Troubleshooting sequence:
 ### Temporary Real-Time Debugging
 
 ```bash
+# Stop the service and run fapolicyd in foreground debug-deny permissive mode
 systemctl stop fapolicyd
 fapolicyd --debug-deny --permissive
 ```
@@ -316,6 +319,7 @@ fapolicyd --debug-deny --permissive
 Reproduce the issue, review output, then stop the foreground process with `Ctrl-c`.
 
 ```bash
+# Restore normal service operation
 systemctl start fapolicyd
 systemctl status fapolicyd
 ```

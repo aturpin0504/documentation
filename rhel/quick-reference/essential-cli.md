@@ -46,6 +46,7 @@ root
 Examples:
 
 ```bash
+# View manual pages and search by keyword
 man systemctl
 man 5 sshd_config
 man -k firewall
@@ -151,6 +152,7 @@ instead of:
 Example `/etc/profile.d/custom_env.sh`:
 
 ```bash
+# /etc/profile.d/custom_env.sh
 export MY_GLOBAL_VAR="value"
 export PATH="$PATH:/opt/<application>/bin"
 ```
@@ -158,6 +160,7 @@ export PATH="$PATH:/opt/<application>/bin"
 Apply ownership, mode, and the default SELinux context:
 
 ```bash
+# Set ownership, permissions, and SELinux context
 chown root:root /etc/profile.d/custom_env.sh
 chmod 0644 /etc/profile.d/custom_env.sh
 restorecon -v /etc/profile.d/custom_env.sh
@@ -166,6 +169,7 @@ restorecon -v /etc/profile.d/custom_env.sh
 The file must be readable by users whose login shells source `/etc/profile`; mode `0644` lets `root` modify it while others can read it. Start a new login session to apply changes, or test in the current Bash shell:
 
 ```bash
+# Load in the current shell and verify resolution
 source /etc/profile.d/custom_env.sh
 command -v <command>
 ```
@@ -199,6 +203,7 @@ command -v <command>
 Execute a changed configuration file in the current shell with `source` or `.`:
 
 ```bash
+# Reload ~/.bashrc in the current session
 source ~/.bashrc
 . ~/.bashrc
 ```
@@ -263,6 +268,7 @@ visudo
 Use the identity format returned by `getent`.
 
 ```bash
+# Verify AD user and group resolution
 getent passwd '<ad-user>@<ad-domain>'
 getent group '<ad-group>@<ad-domain>'
 ```
@@ -270,6 +276,7 @@ getent group '<ad-group>@<ad-domain>'
 Examples:
 
 ```bash
+# Example AD user and group lookup
 getent passwd 'jdoe@ad.example.com'
 getent group 'Linux Server Admins@ad.example.com'
 ```
@@ -293,6 +300,7 @@ Example `/etc/sudoers.d/ad_admins`:
 Validate and review:
 
 ```bash
+# Validate drop-in syntax and effective sudo privileges
 visudo -c -f /etc/sudoers.d/ad_admins
 sudo -l -U 'jdoe@ad.example.com'
 ```
@@ -320,6 +328,7 @@ Use `/etc/sudoers.d/` for local exceptions or supplemental policy. Always use `v
 > - Manually created or copied files must be owned by `root:root` and mode `0440`.
 
 ```bash
+# Set ownership, permissions, and validate all sudoers files
 chown root:root /etc/sudoers.d/ad_admins
 chmod 0440 /etc/sudoers.d/ad_admins
 visudo -c
@@ -354,6 +363,7 @@ Use `tmux` to keep long-running commands active across SSH disconnects or idle t
 | Terminate a session | `tmux kill-session -t <session-name>` |
 
 ```bash
+# Install tmux and start a named session
 dnf install -y tmux
 tmux new-session -s scap-scan
 ```

@@ -35,12 +35,14 @@ Audit records can include Audit UID (`auid`), current IDs, command, result, path
 Use `service` for `auditd` actions so the invoking Audit UID is recorded correctly.
 
 ```bash
+# Service status, log rotation, and lifecycle actions
 service auditd status
 service auditd rotate
 service auditd resume
 service auditd reload
 service auditd restart
 
+# Boot enablement and systemd status
 systemctl enable auditd
 systemctl status auditd
 ```
@@ -58,6 +60,7 @@ systemctl status auditd
 | `/var/log/audit/audit.log` | Default audit log. |
 
 ```bash
+# Daemon status, active rules, service state, and log disk usage
 auditctl -s
 auditctl -l
 service auditd status
@@ -190,10 +193,12 @@ Use separate numbered files when baseline, application, and local rules are mana
 Run only after all approved source files and controls are in place.
 
 ```bash
+# Review rule files and compile/load with augenrules
 ls -1 /etc/audit/rules.d/*.rules
 augenrules --check
 augenrules --load
 
+# Verify compiled rules and active daemon state
 cat /etc/audit/audit.rules
 auditctl -s
 auditctl -l
@@ -222,9 +227,16 @@ Use `-i` to interpret IDs, timestamps, syscalls, and encoded fields.
 | Search time range or event ID | `ausearch -ts <start> -te <end> -i`; `ausearch -a <event-id> -i` |
 
 ```bash
+# Failed authentication attempts today
 ausearch -m USER_AUTH -sv no -ts today -i
+
+# Events matching the identity key today
 ausearch -k identity -ts today -i
+
+# Failed access attempts on /etc/shadow today
 ausearch -f /etc/shadow -sv no -ts today -i
+
+# Recent SELinux AVC and policy error events
 ausearch -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts recent -i
 ```
 

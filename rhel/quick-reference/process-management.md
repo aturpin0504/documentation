@@ -31,6 +31,7 @@ Process inspection, systemd services, resource monitoring, signals, and priority
 | Continue after logout | `nohup command > command.log 2>&1 &` |
 
 ```bash
+# Start a background job, list jobs, and bring job 1 to the foreground
 long-running-command > command.log 2>&1 &
 jobs -l
 fg %1
@@ -116,6 +117,7 @@ Use `systemctl`, rather than `kill`, `pkill`, or `killall`, for systemd-managed 
 | View or follow current-boot logs | `journalctl -u <service> -b`; `journalctl -u <service> -f` |
 
 ```bash
+# Inspect service status and current-boot logs
 systemctl status httpd
 journalctl -u httpd -b --no-pager -n 100
 ```
@@ -157,6 +159,7 @@ pkill -u <username>
 ### `killall`
 
 ```bash
+# Preview matching processes, then terminate by exact name
 pgrep -lx dd
 killall dd
 killall -i dd
@@ -241,6 +244,7 @@ Load average is the average number of runnable (`R`) or uninterruptible (`D`) pr
 If `sysstat` is available through enabled approved repositories, install it from the root shell:
 
 ```bash
+# Install sysstat and sample per-CPU and disk I/O statistics
 dnf install -y sysstat
 
 mpstat 1
@@ -271,6 +275,7 @@ In `top`, use `P` to sort by CPU, `1` for logical CPUs, `H` for threads, `f` for
 Negative values generally require root privileges or the appropriate capability. Higher nice values mean **lower** scheduling priority.
 
 ```bash
+# Start with adjusted niceness, inspect, or renice a running PID
 nice -n 10 command
 nice -n -10 command
 ps -o pid,ni,pri,comm -p 1234

@@ -56,6 +56,7 @@ For Library/Default Organization View hosts:
 4. Package transactions use versions currently available through Satellite.
 
 ```bash
+# Refresh entitlement metadata, rebuild DNF cache, and list available updates
 subscription-manager refresh
 dnf clean metadata
 dnf makecache
@@ -68,6 +69,7 @@ dnf list --upgrades
 > **Rolling-content model:** Available versions can change after daily synchronization. Before maintenance, record installed and target versions, enabled repositories, and the DNF transaction summary. Test application-impacting updates before broad deployment when practical.
 
 ```bash
+# Compare installed vs. available versions and update a single package
 rpm -q <package-name>
 dnf list --available <package-name>
 dnf repoquery --info <package-name>
@@ -155,12 +157,14 @@ dnf makecache
 ### Search and Query
 
 ```bash
+# Search repositories and find package providers
 dnf search <keyword>
 dnf search all <keyword>
 dnf info <package>
 dnf provides '*/<filename>'
 dnf provides /usr/sbin/semanage
 
+# List installed, available, and upgradable packages
 dnf list
 dnf list <package>
 dnf list --installed
@@ -169,11 +173,13 @@ dnf list --upgrades
 dnf list --available <pattern>
 dnf list --installed <pattern>
 
+# Query local RPM database
 rpm -qa | grep -i <pattern>
 rpm -qi <package-name>
 rpm -qf /usr/sbin/sshd
 rpm -ql <package-name>
 
+# Query repository package contents and dependencies
 dnf repoquery -l <package-name>
 dnf repoquery --requires <package-name>
 dnf repoquery --whatrequires <package-name>
@@ -182,6 +188,7 @@ dnf repoquery --whatrequires <package-name>
 ### Package Groups
 
 ```bash
+# List, inspect, install, or remove package groups
 dnf group list
 dnf group list --hidden
 dnf group info "Group Name"
@@ -204,6 +211,7 @@ Some RHEL 8/9 Application Streams use DNF modules.
 | Profile | Use-case package set, such as `common`, `minimal`, or `devel`. |
 
 ```bash
+# List, enable, install, or reset module streams
 dnf module list
 dnf module list <module-name>
 dnf module enable <module>:<stream>
@@ -220,6 +228,7 @@ dnf distro-sync
 RHEL 10 Application Streams are RPM content; modularity is deprecated and is not intended for RHEL 10 Application Streams.
 
 ```bash
+# Search, inspect, and install standard RPMs
 dnf search <package>
 dnf info <package>
 dnf install <package>
@@ -242,16 +251,19 @@ PHP upgrades are application changes, not routine updates. Confirm compatibility
 ### Pre-Upgrade Inspection
 
 ```bash
+# Record current PHP version, packages, extensions, and INI files
 php -v
 dnf list --installed 'php*'
 rpm -qa 'php*' | sort
 php -m | sort
 php --ini
 
+# Check related service states
 systemctl status php-fpm
 systemctl status httpd
 systemctl status nginx
 
+# List available PHP packages
 dnf list --available 'php*'
 ```
 
@@ -283,6 +295,7 @@ php -m | sort
 ### RHEL 9 PHP RPM or Module Content
 
 ```bash
+# Inspect current PHP state
 php -v
 dnf list --installed 'php*'
 dnf module list php
@@ -365,11 +378,13 @@ systemctl status nginx
 ### Post-Upgrade Validation
 
 ```bash
+# Verify PHP version, extensions, INI configuration, and installed packages
 php -v
 php -m | sort
 php --ini
 rpm -qa 'php*' | sort
 
+# Review service logs for errors
 journalctl -u php-fpm -b --no-pager -n 100
 journalctl -u httpd -b --no-pager -n 100
 journalctl -u nginx -b --no-pager -n 100
@@ -407,6 +422,7 @@ rpm -qa 'gpg-pubkey*'
 ## DNF Transaction History
 
 ```bash
+# Inspect, undo, or redo DNF transactions
 dnf history
 dnf history info <transaction-id>
 dnf history undo <transaction-id>
@@ -453,6 +469,7 @@ Use approved values for key type, size, expiration/rotation, passphrase, recover
 | Comment | `<repository-or-environment>` |
 
 ```bash
+# List secret keys and fingerprint
 gpg --list-secret-keys --keyid-format LONG
 gpg --fingerprint "<key-id-or-identity>"
 
@@ -472,6 +489,7 @@ Configure the signing identity in the signing user's `~/.rpmmacros`:
 ```
 
 ```bash
+# Append GPG signing identity to ~/.rpmmacros and verify
 echo '%_gpg_name <key-id-or-identity>' >> ~/.rpmmacros
 grep '^%_gpg_name' ~/.rpmmacros
 ```
@@ -481,6 +499,7 @@ Use a uniquely identifying approved key ID, fingerprint, full name, or email.
 ### Sign and Verify RPMs
 
 ```bash
+# Sign RPM packages and verify signatures
 rpmsign --addsign /path/to/package-1.0-1.x86_64.rpm
 rpmsign --addsign ./*.rpm
 rpm --checksig /path/to/package-1.0-1.x86_64.rpm
@@ -494,6 +513,7 @@ rpm --checksig /path/to/package-1.0-1.x86_64.rpm
 For standalone or internally managed repositories:
 
 ```bash
+# Install public key, import into RPM database, and verify
 install -m 0644 RPM-GPG-KEY-custom \
   /etc/pki/rpm-gpg/RPM-GPG-KEY-custom
 
@@ -516,6 +536,7 @@ For Satellite custom repositories:
 ### Standalone Repository Metadata
 
 ```bash
+# Generate repository metadata and test query
 createrepo_c /path/to/repo
 dnf repoquery --repo=<repo-id>
 ```
@@ -554,13 +575,16 @@ Store private-key exports and recovery material in an approved protected reposit
 Import an existing key only for authorized recovery or migration:
 
 ```bash
+# Import backed-up keys and owner trust
 gpg --import RPM-GPG-KEY-custom-private.asc
 gpg --import RPM-GPG-KEY-custom.asc
 gpg --import-ownertrust ownertrust.txt
 
+# Verify imported key and fingerprint
 gpg --list-secret-keys --keyid-format LONG
 gpg --fingerprint "<key-id-or-identity>"
 
+# Test signing and signature verification
 rpmsign --addsign /path/to/package-1.0-1.x86_64.rpm
 rpm --checksig /path/to/package-1.0-1.x86_64.rpm
 ```
@@ -572,12 +596,15 @@ After authorized migration, remove temporary private-key export files according 
 Before removal, ensure replacement RPMs are signed with the successor key, the successor public key is distributed to Satellite and clients, repository associations and Content Views are updated, and retirement is authorized and documented.
 
 ```bash
+# Confirm key fingerprint before removal
 gpg --list-secret-keys --keyid-format LONG
 gpg --fingerprint "<key-id-or-identity>"
 
+# Delete secret key first, then public key
 gpg --delete-secret-keys "<fingerprint>"
 gpg --delete-keys "<fingerprint>"
 
+# Verify key removal
 gpg --list-keys
 gpg --list-secret-keys
 ```

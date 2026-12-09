@@ -731,6 +731,7 @@ Run the following from a new PowerShell session under an account that is a
 member of the delegated group.
 
 ```powershell
+# Retrieve KDS root-key objects to verify read delegation
 $kdsKeys = Get-KdsRootKey
 
 if (-not $kdsKeys) {
@@ -738,6 +739,7 @@ if (-not $kdsKeys) {
     return
 }
 
+# Display key metadata and KeyValue length without exposing raw key material
 $kdsKeys |
     Select-Object `
         KeyId,

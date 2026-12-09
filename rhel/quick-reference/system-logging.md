@@ -35,11 +35,13 @@ Use `journalctl` for systemd journal queries and `rsyslog` for configured text l
 ## View and Monitor Logs
 
 ```bash
+# Read, tail, and search traditional log files
 less /var/log/messages
 tail -n 20 /var/log/secure
 tail -F /var/log/messages
 grep "Failed password" /var/log/secure
 
+# Write test entries to syslog
 logger "Maintenance task completed"
 logger -p user.notice "Custom application status message"
 ```
@@ -63,6 +65,7 @@ Use `tail -F`, rather than `tail -f`, when a text log can rotate.
 | Verbose or JSON output | `journalctl -o verbose`; `journalctl -o json` |
 
 ```bash
+# Filter journal entries by priority, unit, kernel, or time window
 journalctl -b -p err
 journalctl -u sshd.service --since "1 hour ago"
 journalctl -k -b
@@ -75,6 +78,7 @@ journalctl -u httpd.service -f
 The default journal location is `/run/log/journal`, which is removed at reboot. Configure persistent storage under `/var/log/journal` with a drop-in rather than editing `/etc/systemd/journald.conf` directly.
 
 ```bash
+# Configure persistent journal storage
 mkdir -p /etc/systemd/journald.conf.d
 
 cat > /etc/systemd/journald.conf.d/60-persistent-storage.conf <<'EOF'
@@ -82,9 +86,11 @@ cat > /etc/systemd/journald.conf.d/60-persistent-storage.conf <<'EOF'
 Storage=persistent
 EOF
 
+# Restart journald and flush volatile logs to disk
 systemctl restart systemd-journald
 journalctl --flush
 
+# Verify storage directory, disk usage, and boot history
 ls -ldZ /var/log/journal
 journalctl --disk-usage
 journalctl --list-boots
@@ -184,6 +190,7 @@ local0.*      @@logserver.example.internal:514
 ```
 
 ```bash
+# Validate rsyslog syntax, restart service, and check status
 rsyslogd -N 1
 systemctl restart rsyslog
 systemctl status rsyslog
@@ -202,6 +209,7 @@ systemctl status rsyslog
 | `/etc/logrotate.d/` | Service-specific policies. |
 
 ```conf
+# Example logrotate policy for /var/log/custom.log
 /var/log/custom.log {
     weekly
     rotate 8
@@ -223,13 +231,16 @@ logrotate -f /etc/logrotate.conf
 ## Troubleshooting
 
 ```bash
+# Logging service states
 systemctl status systemd-journald
 systemctl status rsyslog
 
+# Recent errors, unit logs, and journal disk usage
 journalctl -b -p err
 journalctl -u <unit> -b --no-pager -n 100
 journalctl --disk-usage
 
+# Validate rsyslog configuration syntax
 rsyslogd -N 1
 ```
 

@@ -30,12 +30,15 @@ The Linux kernel manages CPU scheduling, memory, storage, networking, drivers, a
 ## Kernel and System Information
 
 ```bash
+# Running kernel release and full system info
 uname -r
 uname -a
 
+# RHEL release details
 cat /etc/redhat-release
 cat /etc/os-release
 
+# Host status and kernel boot command line
 hostnamectl status
 cat /proc/cmdline
 ```
@@ -45,13 +48,16 @@ cat /proc/cmdline
 Use `journalctl -k` for timestamped kernel logs and `dmesg` for the current kernel ring buffer.
 
 ```bash
+# Kernel ring buffer
 dmesg
 dmesg -T
 
+# Kernel journal logs
 journalctl -k -b
 journalctl -k -b -p err
 journalctl -k -f
 
+# Filter kernel logs for errors or device events
 journalctl -k -b | grep -Ei 'error|fail|warn|driver|firmware'
 journalctl /dev/sda
 ```
@@ -151,6 +157,7 @@ lsusb -t
 If hardware lacks a driver:
 
 ```bash
+# Correlate PCI devices, module metadata, dry-run load, and kernel logs
 lspci -nnk
 modinfo <module-name>
 modprobe -n -v <module-name>
@@ -162,6 +169,7 @@ journalctl -k -b | grep -Ei '<module-name>|firmware|error|fail'
 `systemd-udevd` creates device nodes and processes hardware events.
 
 ```bash
+# Inspect udev service, device properties, and live udev events
 systemctl status systemd-udevd
 udevadm info --query=property --name=/dev/sda
 udevadm monitor --kernel --udev --property
@@ -185,9 +193,11 @@ Use standard commands for normal administration; use `/proc` and `/sys` for lowe
 | `/sys/class/` | Device classes | `lsblk`, `ip link`, and `udevadm` |
 
 ```bash
+# Read sysctl parameters
 sysctl kernel.hostname
 sysctl -a | less
 
+# Inspect memory and kernel taint status
 cat /proc/meminfo
 free -h
 
@@ -199,6 +209,7 @@ cat /proc/sys/kernel/tainted
 A tainted kernel can result from proprietary, unsupported, externally built, force-loaded, or other nonstandard components.
 
 ```bash
+# Check taint bitmask, kernel messages, and loaded modules
 cat /proc/sys/kernel/tainted
 dmesg | grep -i taint
 lsmod
@@ -287,6 +298,7 @@ fi
 Use removal only as a last resort if `dnf reinstall <kernel-package>` fails and the affected kernel is **not** running.
 
 ```bash
+# Identify target kernel release and confirm it is not running
 KERNEL_RELEASE=<kernel-release>
 
 uname -r
@@ -303,6 +315,7 @@ Before removal, confirm:
 5. The full DNF transaction is reviewed.
 
 ```bash
+# Remove non-running kernel packages
 dnf remove \
   kernel-${KERNEL_RELEASE} \
   kernel-core-${KERNEL_RELEASE} \
@@ -349,14 +362,17 @@ grubby --default-kernel
 Use only for approved repair actions.
 
 ```bash
+# Identify running kernel and installed kernel packages
 uname -r
 rpm -qa | grep -E '^kernel(|-core|-modules|-modules-core|-modules-extra)-'
 
+# Reinstall and verify package files
 dnf reinstall <kernel-package-name>
 
 rpm -V <kernel-package-name>
 rpm -ql <kernel-package-name>
 
+# Verify boot entries, reboot when approved, and confirm running kernel
 grubby --info=ALL
 reboot
 uname -r

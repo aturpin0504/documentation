@@ -82,6 +82,7 @@ The first applicable class determines access; ACL named-user and named-group ent
 | `0` | `---` | No permissions |
 
 ```bash
+# Set numeric permissions on a file and directory
 chmod 0755 file
 chmod 0750 /dir
 ```
@@ -90,6 +91,7 @@ chmod 0750 /dir
 > Do not indiscriminately use recursive numeric modes such as `chmod -R 0750 /dir`; that adds execute permission to regular files. Set directory and file modes separately:
 >
 > ```bash
+> # Apply separate permissions to directories and files
 > find /dir -type d -exec chmod 0750 {} +
 > find /dir -type f -exec chmod 0640 {} +
 > ```
@@ -103,12 +105,15 @@ chmod 0750 /dir
 | `r` / `w` / `x` / `X` | Read / write / execute / conditional execute |
 
 ```bash
+# Add, remove, or set symbolic permissions
 chmod u+x file
 chmod g+w file
 chmod o-r file
 chmod a+r file
 chmod +x file
 chmod u=rwx,g=rx,o= file
+
+# Recursively grant read and conditional execute (X) to others
 chmod -R o+rX /data
 ```
 
@@ -123,12 +128,15 @@ chmod -R o+rX /data
 | Sticky bit | 1 | `+t` | No effect | Users can delete/rename only their own files unless directory owner or privileged |
 
 ```bash
+# SetUID (4xxx)
 chmod 4755 file
 chmod u+s file
 
+# SetGID (2xxx)
 chmod 2770 /dir
 chmod g+s /dir
 
+# Sticky bit (1xxx)
 chmod 1777 /dir
 chmod +t /dir
 ```
@@ -198,6 +206,7 @@ getfacl /data/project
 Use separate commands when required directory and file permissions differ:
 
 ```bash
+# Apply separate ACLs to directories and files
 find /data/sales -type d -exec setfacl -m g:sales:rwx {} +
 find /data/sales -type f -exec setfacl -m g:sales:rw- {} +
 ```
@@ -231,8 +240,11 @@ Ordinary files usually request mode `666`, so they do not automatically gain exe
 | `002` | `664` | `775` |
 
 ```bash
+# View current umask (numeric and symbolic)
 umask
 umask -S
+
+# Set session umask
 umask 022
 umask 027
 umask 077
@@ -260,14 +272,18 @@ Filesystem attributes are separate from POSIX ACLs and SELinux labels; support d
 | No atime update | `A` | Disables access-time updates. |
 
 ```bash
+# View attributes
 lsattr file
 
+# Set or clear immutable attribute
 chattr +i file
 chattr -i file
 
+# Set or clear append-only attribute
 chattr +a file
 chattr -a file
 
+# Disable atime updates
 chattr +A file
 ```
 
@@ -279,6 +295,7 @@ chattr +A file
 ### Shared Local Group Directory
 
 ```bash
+# Create group-owned directory with SetGID
 mkdir /data/sales
 chown root:sales /data/sales
 chmod 2770 /data/sales
@@ -286,6 +303,7 @@ chmod 2770 /data/sales
 # Add when inherited group access must be consistent despite differing umask values
 setfacl -d -m u::rwx,g::rwx,o::--- /data/sales
 
+# Verify permissions and ACLs
 ls -ld /data/sales
 getfacl /data/sales
 ```
@@ -295,21 +313,26 @@ SGID causes new content to inherit group `sales`. SGID alone is sufficient when 
 ### Shared Active Directory Group Directory
 
 ```bash
+# Verify AD group resolution
 getent group 'Linux Server Admins@ad.example.com'
 
+# Create directory with restrictive base permissions
 mkdir /data/ad-shared
 chown root:root /data/ad-shared
 chmod 0750 /data/ad-shared
 
+# Grant access and default inherited ACLs to the AD group
 setfacl -m "g:Linux Server Admins@ad.example.com:rwx" /data/ad-shared
 setfacl -m "d:g:Linux Server Admins@ad.example.com:rwx" /data/ad-shared
 
+# Verify ACLs
 getfacl /data/ad-shared
 ```
 
 ### Public Shared Directory
 
 ```bash
+# Create sticky-bit shared directory
 mkdir /data/public
 chmod 1777 /data/public
 ```
@@ -319,12 +342,15 @@ The sticky bit allows file creation but prevents users from deleting or renaming
 ### Cross-Group or Per-User Access
 
 ```bash
+# Grant read/execute access to another group
 setfacl -m g:account:rx /data/sales
 setfacl -m g:sales:rx /data/account
 
+# Grant per-user access
 setfacl -m u:username:rw- file
 setfacl -m u:username:rwx /data/project
 
+# Verify ACLs
 getfacl file
 getfacl /data/project
 ```

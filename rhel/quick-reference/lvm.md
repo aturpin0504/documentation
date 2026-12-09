@@ -76,6 +76,7 @@ UUID=<uuid> /data xfs defaults 0 0
 Validate and mount:
 
 ```bash
+# Validate /etc/fstab, mount, and verify
 findmnt --verify --verbose
 mount -a
 findmnt -M /data
@@ -149,11 +150,13 @@ pvresize /dev/<disk>
 If the PV uses a partition, expand the partition through the approved partition-management procedure, then:
 
 ```bash
+# Reload partition table and resize PV
 partprobe /dev/<disk>
 pvresize /dev/<disk-partition>
 ```
 
 ```bash
+# Verify updated PV/VG space, extend LV, and confirm capacity
 pvs
 vgs
 
@@ -196,6 +199,7 @@ lvextend -l +100%FREE -r /dev/<vg-name>/<lv-name>
 Or create a new one:
 
 ```bash
+# Create a new LV and format with XFS
 lvcreate -n lvdata2 -L 20G <vg-name>
 mkfs.xfs /dev/<vg-name>/lvdata2
 ```
@@ -244,6 +248,7 @@ lvremove /dev/vgdata/lvdata
 | `tmpfs` | Temporary memory-backed file system. |
 
 ```bash
+# Format LVs as XFS, ext4, or swap
 mkfs.xfs /dev/<vg-name>/<lv-name>
 mkfs.ext4 /dev/<vg-name>/<lv-name>
 mkswap /dev/<vg-name>/<swap-lv>
@@ -257,6 +262,7 @@ mkswap /dev/<vg-name>/<swap-lv>
 ### File-System LVs
 
 ```bash
+# Mount, unmount, and verify
 mount /dev/<vg-name>/<lv-name> <mount-point>
 umount <mount-point>
 
@@ -294,6 +300,7 @@ UUID=<uuid> none swap defaults 0 0
 Remove swap:
 
 ```bash
+# Disable swap, remove /etc/fstab entry, and verify
 swapoff -v /dev/<vg-name>/<swap-lv>
 vi /etc/fstab
 swapon --show
@@ -311,6 +318,7 @@ swapon --show
 | Swap | `UUID=<uuid> none swap defaults 0 0` |
 
 ```bash
+# Validate /etc/fstab, test mounts/swap, and verify active state
 findmnt --verify --verbose
 mount -a
 swapon -a

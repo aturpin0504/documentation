@@ -128,6 +128,7 @@ RestartSec=5
 Remove local drop-ins and restore package defaults:
 
 ```bash
+# Remove drop-in overrides and reload systemd
 systemctl revert <unit>
 systemctl daemon-reload
 ```

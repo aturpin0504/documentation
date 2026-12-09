@@ -31,6 +31,7 @@ Before significant maintenance:
 8. Preserve custom certificates, templates, and configuration files.
 
 ```bash
+# Start or reattach to a tmux maintenance session
 tmux new -s satellite-maintenance
 tmux attach -t satellite-maintenance
 ```
@@ -40,8 +41,10 @@ tmux attach -t satellite-maintenance
 Run checks before and after significant maintenance.
 
 ```bash
+# Run health check
 satellite-maintain health check
 
+# Inspect and manage Satellite services
 satellite-maintain service list
 satellite-maintain service status
 satellite-maintain service stop
@@ -54,13 +57,16 @@ satellite-maintain service restart
 ## Version and Repository Inspection
 
 ```bash
+# Inspect installed Satellite packages and OS release
 rpm -qa | grep -E 'satellite|foreman|katello|pulp|candlepin'
 cat /etc/redhat-release
 
+# Inspect enabled and available repositories
 subscription-manager repos --list-enabled
 subscription-manager repos --list | \
   grep -E 'baseos-rpms|appstream-rpms|satellite-|satellite-maintenance'
 
+# Review satellite-maintain command options
 satellite-maintain --help
 satellite-maintain update --help
 satellite-maintain upgrade --help
@@ -122,6 +128,7 @@ dnf module enable satellite:el8
 Use the current version-specific Red Hat installation, clone, or restore procedure. Connected Satellite registration normally requires matching BaseOS, AppStream, Satellite, Satellite Maintenance, and applicable EUS repositories.
 
 ```bash
+# Record current registration identity and repository IDs before rebuild
 subscription-manager identity
 subscription-manager repos --list-enabled
 subscription-manager repos --list | \
@@ -154,6 +161,7 @@ Content → Subscriptions → Manage Manifest → Upload
 **Hammer:**
 
 ```bash
+# Upload a new manifest or refresh an existing manifest
 hammer subscription upload \
   --file ~/manifest.zip \
   --organization "<organization>"
@@ -182,6 +190,7 @@ hammer subscription refresh-manifest \
 Satellite locks direct package management by default. Use `satellite-maintain packages` for Satellite Server and Capsule Server packages.
 
 ```bash
+# Check for updates and manage packages via satellite-maintain
 satellite-maintain packages --help
 satellite-maintain packages check-update
 
@@ -199,13 +208,16 @@ satellite-maintain packages update
 ### Targeted Package Workflow
 
 ```bash
+# Verify repositories, health, and offline backup before changes
 subscription-manager repos --list-enabled
 satellite-maintain health check
 satellite-maintain backup offline /path/to/backup-directory
 
+# Install or update targeted packages
 satellite-maintain packages install <package-name>
 satellite-maintain packages update <package-name>
 
+# Validate health and services afterward
 satellite-maintain health check
 satellite-maintain service status
 ```
@@ -215,6 +227,7 @@ satellite-maintain service status
 Back up and validate before patch updates, version upgrades, major configuration changes, or other significant maintenance. Offline backups stop services and place Satellite in maintenance mode.
 
 ```bash
+# Run an offline backup
 satellite-maintain backup offline --help
 satellite-maintain backup offline /path/to/backup-directory
 
@@ -244,6 +257,7 @@ satellite-maintain backup offline \
 Before restoration, confirm backup completeness/accessibility, target-host prerequisites, matching Satellite and RHEL versions, applicable backup type, connected/disconnected architecture, and current disaster-recovery guidance.
 
 ```bash
+# Review backup and restore options
 satellite-maintain backup --help
 satellite-maintain restore --help
 ```
@@ -307,6 +321,7 @@ A version upgrade moves Satellite to a new supported release, such as `<source-v
 Example 6.15-to-6.16 command pattern:
 
 ```bash
+# Run pre-upgrade checks and execute the upgrade
 satellite-maintain self-upgrade
 satellite-maintain upgrade check
 satellite-maintain upgrade run
@@ -316,6 +331,7 @@ reboot
 Post-upgrade:
 
 ```bash
+# Post-upgrade validation
 satellite-maintain health check
 satellite-maintain service status
 subscription-manager repos --list-enabled
@@ -345,6 +361,7 @@ Associate the credential with the product or repository, then publish and promot
 **Hammer:**
 
 ```bash
+# Create GPG key content credential in Satellite
 hammer content-credentials create \
   --content-type gpg_key \
   --name "<custom-repository-gpg-key>" \
@@ -400,6 +417,7 @@ Content → Products → Trellix → Repositories → <repository> → Upload Pa
 **Hammer:**
 
 ```bash
+# List repositories, upload RPM, and verify repository metadata
 hammer repository list \
   --organization "<organization>" \
   --product "Trellix"
@@ -443,6 +461,7 @@ sslverify=1
 If the path requires a client identity certificate, use the approved certificate/key configuration. Do not copy paths from another host without validation.
 
 ```bash
+# Verify repository configuration and query available packages
 dnf repolist --all
 dnf repoinfo trellix
 dnf list --available '<trellix-package>*'
@@ -477,6 +496,7 @@ For approved new content: upload RPM, add/confirm it in the Content View, publis
 ### Custom Repository Troubleshooting
 
 ```bash
+# Inspect repo file, refresh metadata, query packages, and review logs
 cat /etc/yum.repos.d/trellix.repo
 dnf repolist --all
 dnf repoinfo trellix

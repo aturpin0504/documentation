@@ -142,6 +142,7 @@ UUID=<uuid> /mnt/data <fstype> defaults 0 0
 Validate, apply, and verify:
 
 ```bash
+# Validate fstab, reload systemd units, mount, and verify
 findmnt --verify --verbose
 systemctl daemon-reload
 mount -a
@@ -161,6 +162,7 @@ df -h /mnt/data
 | `tmpfs` | Memory-backed temporary file system; contents normally disappear at reboot. | `mount -t tmpfs tmpfs /mnt/ramdisk` |
 
 ```bash
+# Create mount point, mount tmpfs, verify size, and unmount
 mkdir -p /mnt/ramdisk
 mount -t tmpfs -o size=1G tmpfs /mnt/ramdisk
 df -h /mnt/ramdisk

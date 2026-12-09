@@ -29,12 +29,16 @@ GRUB, kernel, `initramfs`, systemd targets, and common recovery procedures.
 ## Boot Diagnostics
 
 ```bash
+# Current-boot logs, errors, and kernel messages
 journalctl -b
 journalctl -b -p err
 journalctl -k -b
+
+# Failed units and default boot target
 systemctl --failed
 systemctl get-default
 
+# Boot entries and default kernel
 grubby --info=ALL
 grubby --default-kernel
 ```
@@ -67,11 +71,14 @@ To use a temporary argument: select the entry, press `e`, locate the kernel comm
 Use `grubby` on standard GRUB/BLS systems.
 
 ```bash
+# Inspect current boot entries
 grubby --info=ALL
 
+# Add or remove a persistent kernel argument
 grubby --update-kernel=ALL --args="<kernel-argument>"
 grubby --update-kernel=ALL --remove-args="<kernel-argument>"
 
+# Verify default kernel
 grubby --default-kernel
 ```
 
@@ -104,6 +111,7 @@ GRUB authentication is separate from Linux user and root passwords.
 | `graphical.target` | Normal graphical mode. |
 
 ```bash
+# Check or change default target, or enter rescue mode immediately
 systemctl get-default
 systemctl set-default multi-user.target
 systemctl isolate rescue.target
@@ -122,12 +130,15 @@ Use `rd.break` only for authorized recovery:
 4. At the `initramfs` prompt:
 
 ```bash
+# Remount sysroot read-write and chroot into the installed system
 mount -o remount,rw /sysroot
 chroot /sysroot
 
+# Reset root password and schedule SELinux relabel on next boot
 passwd
 touch /.autorelabel
 
+# Exit chroot and initramfs shell to continue booting
 exit
 exit
 ```
@@ -141,15 +152,18 @@ exit
 Invalid entries can delay boot or cause emergency mode.
 
 ```bash
+# Inspect boot failure logs
 journalctl -xb
 
-# If needed
+# Remount root read-write if needed
 mount -o remount,rw /
 
+# Edit, validate, and test /etc/fstab
 vi /etc/fstab
 findmnt --verify --verbose
 mount -a
 
+# Reboot after verification succeeds
 reboot
 ```
 

@@ -17,8 +17,10 @@ Apache installation, configuration, virtual hosts, SELinux, firewalld, and TLS b
 ## Install and Manage Apache
 
 ```bash
+# Install Apache and mod_ssl
 dnf install -y httpd mod_ssl
 
+# Enable, inspect, reload, or restart httpd
 systemctl enable --now httpd
 systemctl status httpd
 systemctl reload httpd
@@ -78,22 +80,27 @@ grep -E '^[[:space:]]*ServerRoot' /etc/httpd/conf/httpd.conf
 | `<IfModule>` | Loaded module | Apply settings only when module is loaded. |
 
 ```apache
+# Virtual host container
 <VirtualHost *:80>
     ServerName site1.example.internal
 </VirtualHost>
 
+# Filesystem directory access
 <Directory /var/www/site1>
     Require all granted
 </Directory>
 
+# URL path access
 <Location /admin>
     Require all denied
 </Location>
 
+# Filename access
 <Files ".htaccess">
     Require all denied
 </Files>
 
+# Conditional module directives
 <IfModule ssl_module>
     SSLEngine on
 </IfModule>
@@ -177,14 +184,17 @@ vi /etc/httpd/conf.d/site1.conf
 ```
 
 ```bash
+# Create document root and index page
 mkdir -p /var/www/site1
 vi /var/www/site1/index.html
 
+# Set ownership, permissions, and SELinux context
 chown root:root /var/www/site1 /var/www/site1/index.html
 chmod 0755 /var/www/site1
 chmod 0644 /var/www/site1/index.html
 restorecon -RFv /var/www/site1
 
+# Test syntax, reload httpd, and inspect virtual hosts
 httpd -t
 systemctl reload httpd
 httpd -S
@@ -235,6 +245,7 @@ restorecon -RFv /srv/www/site1/uploads
 > Limit Apache write access to required paths. Do not make the entire `DocumentRoot` writable by Apache unless the application design requires it.
 
 ```bash
+# Allow HTTP/HTTPS in firewalld and verify
 firewall-cmd --permanent --add-service=http
 firewall-cmd --permanent --add-service=https
 firewall-cmd --reload
@@ -255,12 +266,15 @@ Listen 3131
 ```
 
 ```bash
+# Label port 3131 for SELinux (use -m if already labeled)
 semanage port -a -t http_port_t -p tcp 3131
 semanage port -m -t http_port_t -p tcp 3131
 
+# Open port in firewalld
 firewall-cmd --permanent --add-port=3131/tcp
 firewall-cmd --reload
 
+# Validate config, restart httpd, and verify listener
 httpd -t
 systemctl restart httpd
 ss -ltnp '( sport = :3131 )'
@@ -299,10 +313,12 @@ vi /etc/httpd/conf.d/site1-ssl.conf
 ```
 
 ```bash
+# Secure private key ownership, permissions, and SELinux context
 chown root:root /etc/pki/tls/private/site1.key
 chmod 0600 /etc/pki/tls/private/site1.key
 restorecon -v /etc/pki/tls/private/site1.key
 
+# Validate syntax and restart httpd
 httpd -t
 systemctl restart httpd
 ```
@@ -366,6 +382,7 @@ openssl x509 \
 Split the CA chain:
 
 ```bash
+# Split CA chain bundle into individual PEM files
 mkdir -p /tmp/<server>-pfx/ca-certs
 
 awk '
@@ -384,6 +401,7 @@ file { print > file }
 Inspect CA certificates:
 
 ```bash
+# Inspect each extracted CA certificate to identify root vs. intermediates
 for cert in /tmp/<server>-pfx/ca-certs/cert-*.pem; do
     echo "===== ${cert} ====="
     openssl x509 \
@@ -399,6 +417,7 @@ done
 Identify the root CA. It is commonly self-signed, with identical subject and issuer; confirm against approved PKI documentation or known root fingerprint.
 
 ```bash
+# Separate the root CA certificate from the intermediate certificates
 mv /tmp/<server>-pfx/ca-certs/cert-<root-number>.pem \
   /tmp/<server>-pfx/<server>-root-ca.crt
 ```
@@ -438,6 +457,7 @@ cat \
 Do not normally append the root CA; Apache presents the leaf and intermediates while clients use their trusted root store.
 
 ```bash
+# Set ownership, permissions, and SELinux labels on key and fullchain certificate
 chown root:root /etc/pki/tls/private/<server>.key
 chmod 0600 /etc/pki/tls/private/<server>.key
 restorecon -v /etc/pki/tls/private/<server>.key
@@ -454,14 +474,17 @@ SSLCertificateKeyFile /etc/pki/tls/private/<server>.key
 ```
 
 ```bash
+# Validate syntax and restart httpd
 httpd -t
 systemctl restart httpd
 
+# Verify the served certificate chain
 openssl s_client \
   -connect <server-name>:443 \
   -servername <server-name> \
   -showcerts
 
+# Remove temporary extraction directory
 rm -rf /tmp/<server>-pfx
 ```
 
@@ -472,6 +495,7 @@ rm -rf /tmp/<server>-pfx
 ### FIPS and Crypto Policy
 
 ```bash
+# Check FIPS mode and active system crypto policy
 cat /proc/sys/crypto/fips_enabled
 update-crypto-policies --show
 ```

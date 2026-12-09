@@ -27,6 +27,7 @@ Local users, groups, password aging, lockout, Active Directory (AD) identity, an
 | AD group | Active Directory; resolved by SSSD | `getent group '<group>@<ad-domain>'` |
 
 ```bash
+# Verify domain membership, SSSD status, and AD user/group resolution
 realm list
 systemctl status sssd
 getent passwd 'jdoe@ad.example.com'
@@ -83,12 +84,15 @@ useradd -D -b /home
 `useradd -m` uses `HOME_MODE` or `UMASK` in `/etc/login.defs`; files copied from `/etc/skel/` retain source permissions.
 
 ```bash
+# Inspect default home mode and /etc/skel permissions
 grep -E '^(UMASK|HOME_MODE)' /etc/login.defs
 find /etc/skel -maxdepth 1 -type f -printf '%m %u:%g %p\n'
 
+# Restrict skeleton startup files
 chmod 0600 /etc/skel/.bash_profile
 chmod 0600 /etc/skel/.bashrc
 
+# Verify existing user home directory and startup file permissions
 stat -c '%a %U:%G %n' /home/<username>
 find /home/<username> -maxdepth 1 -name '.bash*' -printf '%m %u:%g %p\n'
 ```
@@ -122,6 +126,7 @@ userdel -f jsmith
 > Before deleting an account, identify active processes, ownership, scheduled jobs, service dependencies, and data-retention requirements.
 >
 > ```bash
+> # Check active sessions, running processes, and owned files before deleting an account
 > loginctl user-status jsmith
 > ps -u jsmith
 > find / -xdev -uid "$(id -u jsmith)" -ls
@@ -197,6 +202,7 @@ For an approved **local** account using SSH public-key or smart-card authenticat
 ### 1. Record the Current Configuration
 
 ```bash
+# Validate and record current authselect profile and features
 authselect check
 authselect current
 authselect current -r
@@ -231,6 +237,7 @@ The new profile directory is:
 ### 3. Back Up and Edit PAM Templates
 
 ```bash
+# Back up custom PAM templates before editing
 cp -a \
   /etc/authselect/custom/<custom-profile>/system-auth \
   /etc/authselect/custom/<custom-profile>/system-auth.pre-no-pass-expiry
@@ -239,6 +246,7 @@ cp -a \
   /etc/authselect/custom/<custom-profile>/password-auth \
   /etc/authselect/custom/<custom-profile>/password-auth.pre-no-pass-expiry
 
+# Edit PAM templates
 vi /etc/authselect/custom/<custom-profile>/system-auth
 vi /etc/authselect/custom/<custom-profile>/password-auth
 ```
@@ -260,9 +268,11 @@ account     required      pam_unix.so no_pass_expiry
 Test rendered output before applying. Include the same features recorded from `authselect current` when required.
 
 ```bash
+# Preview rendered PAM configuration before applying
 authselect test custom/<custom-profile> --system-auth
 authselect test custom/<custom-profile> --password-auth
 
+# Example with existing features preserved
 authselect test \
   custom/company-sssd-no-pass-expiry \
   with-smartcard \
@@ -281,6 +291,7 @@ account     required      pam_unix.so no_pass_expiry
 Select a new profile with its existing required features and create a backup:
 
 ```bash
+# Select the custom profile with existing features and create a backup (-b)
 authselect select \
   custom/<custom-profile> \
   <enabled-feature-1> \
@@ -291,6 +302,7 @@ authselect select \
 Example:
 
 ```bash
+# Example selection with all existing features preserved
 authselect select \
   custom/company-sssd-no-pass-expiry \
   with-smartcard \
@@ -309,6 +321,7 @@ authselect apply-changes -b
 Validate the generated configuration and SSH PAM includes:
 
 ```bash
+# Verify authselect integrity and active PAM configuration
 authselect check
 
 grep -nE \
@@ -425,6 +438,7 @@ groupmems -g appadmins -d jsmith
 Grant AD users or groups sudo through a sudoers drop-in, using the exact `getent` identity format.
 
 ```bash
+# Verify AD resolution and create sudoers drop-in
 getent passwd 'jdoe@ad.example.com'
 getent group 'Linux Server Admins@ad.example.com'
 visudo -f /etc/sudoers.d/ad_admins
@@ -441,6 +455,7 @@ Example `/etc/sudoers.d/ad_admins`:
 ```
 
 ```bash
+# Validate drop-in syntax and effective sudo privileges
 visudo -c -f /etc/sudoers.d/ad_admins
 sudo -l -U 'jdoe@ad.example.com'
 ```
@@ -462,6 +477,7 @@ unlock_time = 0
 If using a non-default tally directory:
 
 ```bash
+# Inspect or reset failed login attempts using a custom faillock directory
 faillock --dir /var/log/faillock --user <username>
 faillock --dir /var/log/faillock --user <username> --reset
 faillock --dir /var/log/faillock
@@ -470,6 +486,7 @@ faillock --dir /var/log/faillock
 Troubleshoot a locked local account:
 
 ```bash
+# Check faillock PAM configuration, inspect/reset lockouts, and test password
 authselect current
 grep -r "pam_faillock.so" /etc/pam.d
 faillock --user <username>
@@ -519,6 +536,7 @@ cp -a /etc/gshadow /etc/gshadow.backup
 - Test local login behavior after changes:
 
 ```bash
+# Switch to a user with default or explicit login shell
 su - <username>
 su -s /bin/bash - <username>
 ```

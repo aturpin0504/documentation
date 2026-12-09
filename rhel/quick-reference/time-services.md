@@ -38,10 +38,12 @@ date -d @1732032000
 Chrony provides the `chronyd` NTP client/server daemon and `chronyc` monitoring utility.
 
 ```bash
+# Manage chronyd service
 systemctl status chronyd
 systemctl enable --now chronyd
 systemctl restart chronyd
 
+# Inspect time sources and synchronization status
 chronyc sources -v
 chronyc tracking
 chronyc activity
@@ -70,6 +72,7 @@ server <approved-ntp-server-2> iburst maxpoll 16
 > **STIG note:** Applicable RHEL 9 and RHEL 10 STIG content uses `maxpoll 16` to ensure comparison with an approved source at least every 24 hours. Validate the required value for the applicable RHEL version and STIG release.
 
 ```bash
+# Restart chronyd and verify synchronization
 systemctl restart chronyd
 systemctl status chronyd --no-pager
 chronyc sources -v
@@ -83,11 +86,13 @@ A synchronized time source is normally marked `^*` in `chronyc sources` output.
 Use when the file is replaced, restored, or deployed through automation.
 
 ```bash
+# Inspect ownership, permissions, and SELinux context
 stat -c '%U:%G %a %n' /etc/chrony.conf
 
 ls -lZ /etc/chrony.conf
 matchpathcon /etc/chrony.conf
 
+# Restore expected metadata if needed
 chown root:root /etc/chrony.conf
 chmod 0644 /etc/chrony.conf
 restorecon -v /etc/chrony.conf
@@ -138,6 +143,7 @@ allow
 > Do not manually set stratum for an upstream-synchronized NTP server; Chrony determines it from the selected reference source.
 
 ```bash
+# Restart chronyd and verify sources, tracking, and connected clients
 systemctl restart chronyd
 chronyc sources -v
 chronyc tracking
@@ -149,6 +155,7 @@ chronyc clients
 NTP uses UDP `123`. Open it only when the system serves time.
 
 ```bash
+# Allow NTP service permanently and reload firewalld
 firewall-cmd --add-service=ntp --permanent
 firewall-cmd --reload
 ```
@@ -156,6 +163,7 @@ firewall-cmd --reload
 Or:
 
 ```bash
+# Allow UDP port 123 permanently and reload firewalld
 firewall-cmd --add-port=123/udp --permanent
 firewall-cmd --reload
 ```

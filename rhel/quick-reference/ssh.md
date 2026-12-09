@@ -17,6 +17,7 @@ SSH service management, hardening, key authentication, alternate ports, troubles
 ## SSH Service Management
 
 ```bash
+# Manage sshd service and inspect logs
 systemctl status sshd
 systemctl enable --now sshd
 systemctl reload sshd
@@ -39,6 +40,7 @@ journalctl -u sshd -b
 | `~/.ssh/known_hosts` | Accepted server host keys. |
 
 ```bash
+# Inspect and restore SELinux contexts on SSH configuration
 ls -lZ /etc/ssh/sshd_config /etc/ssh/sshd_config.d
 matchpathcon /etc/ssh/sshd_config
 restorecon -RFv /etc/ssh
@@ -78,6 +80,7 @@ ClientAliveCountMax 3
 | `ClientAliveCountMax` | Unanswered keepalives before disconnect. |
 
 ```bash
+# Validate syntax and reload sshd
 sshd -t
 systemctl reload sshd
 ```
@@ -104,6 +107,7 @@ Banner /etc/issue.net
 ```
 
 ```bash
+# Validate syntax and reload sshd
 sshd -t
 systemctl reload sshd
 ```
@@ -141,6 +145,7 @@ ss -ltnp '( sport = :2022 )'
 Perform setup as the target user when possible.
 
 ```bash
+# Create ~/.ssh with required permissions
 mkdir -p ~/.ssh
 chmod 0700 ~/.ssh
 
@@ -148,6 +153,7 @@ chmod 0700 ~/.ssh
 vi ~/.ssh/authorized_keys
 chmod 0600 ~/.ssh/authorized_keys
 
+# Restore SELinux context and verify
 restorecon -RFv ~/.ssh
 
 ls -ldZ ~/.ssh
@@ -178,17 +184,20 @@ Install keys in the home directory returned by `getent passwd`, using AD-account
 ## SSH Troubleshooting
 
 ```bash
+# Verbose client connection tests
 ssh -vvv <user>@<host>
 ssh -p 2022 -vvv <user>@<host>
 
+# Server logs
 journalctl -u sshd -b --no-pager -n 100
 journalctl -u sshd -f
 
+# SELinux port labels and active listeners
 semanage port -l | grep ssh_port_t
-
 ss -ltnp '( sport = :22 )'
 ss -ltnp '( sport = :2022 )'
 
+# Firewall, name resolution, and routing
 firewall-cmd --list-all
 getent hosts <host>
 ip route get <host>
@@ -231,6 +240,7 @@ AllowGroups linux-admins
 ```
 
 ```bash
+# Validate syntax and reload sshd
 sshd -t
 systemctl reload sshd
 ```

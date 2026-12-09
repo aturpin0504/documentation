@@ -31,11 +31,13 @@ The most important value is **Next Update (Exp)**. A CRL should be republished a
 ## PowerShell Script
 
 ```powershell
+# Connect to Active Directory RootDSE and target the CDP container
 $rootDse = [ADSI]"LDAP://RootDSE"
 
 $searcher = [ADSISearcher]"(objectClass=cRLDistributionPoint)"
 $searcher.SearchRoot = [ADSI]"LDAP://CN=CDP,CN=Public Key Services,CN=Services,$($rootDse.configurationNamingContext)"
 
+# Query all CRL distribution point objects
 $results = $searcher.FindAll()
 
 if (-not $results.Count) {
@@ -43,6 +45,7 @@ if (-not $results.Count) {
     return
 }
 
+# Decode each binary CRL and collect effective/expiration dates
 $report = foreach ($result in $results) {
     $entry      = $result.GetDirectoryEntry()
     $serverName = ([ADSI]$entry.Parent).cn
@@ -70,6 +73,7 @@ $report = foreach ($result in $results) {
     }
 }
 
+# Sort and display the CRL expiration report
 $report |
     Sort-Object 'Server Folder', 'Next Update (Exp)' |
     Format-Table -AutoSize

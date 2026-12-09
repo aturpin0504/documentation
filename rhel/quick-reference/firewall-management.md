@@ -23,9 +23,11 @@ A **systemd service** is a running process, such as `httpd` or `sshd`. A **firew
 | `/etc/firewalld/services/` | Local service definitions and overrides. |
 
 ```bash
+# Install and start the service
 dnf install -y httpd
 systemctl enable --now httpd
 
+# Allow HTTP traffic permanently and reload firewalld
 firewall-cmd --permanent --add-service=http
 firewall-cmd --reload
 ```
@@ -50,14 +52,17 @@ Zones apply incoming-traffic rules by source network, interface, or default zone
 > Firewalld policies and zone targets can add behavior beyond this model. Avoid overlapping source and interface assignments unless deliberate and tested.
 
 ```bash
+# Query available, default, and active zones
 firewall-cmd --get-zones
 firewall-cmd --get-default-zone
 firewall-cmd --get-active-zones
 
+# Inspect zone rules
 firewall-cmd --list-all
 firewall-cmd --zone=<zone> --list-all
 firewall-cmd --list-all-zones
 
+# Change default zone
 firewall-cmd --set-default-zone=<zone>
 ```
 
@@ -139,6 +144,7 @@ firewall-cmd --zone=public --list-services
 Remove the service from all zones where enabled, then remove its definition:
 
 ```bash
+# Remove custom service from zone, delete definition, and reload
 firewall-cmd --permanent --zone=public --remove-service=myapp
 firewall-cmd --permanent --delete-service=myapp
 firewall-cmd --reload
@@ -159,6 +165,7 @@ nmcli connection up "<connection-name>"
 firewall-cmd --permanent --zone=internal --add-source=192.168.1.0/24
 firewall-cmd --permanent --zone=internal --remove-source=192.168.1.0/24
 
+# Reload and verify active zones
 firewall-cmd --reload
 firewall-cmd --get-active-zones
 ```
@@ -171,12 +178,15 @@ firewall-cmd --get-active-zones
 The `drop` zone drops unmatched traffic, including ICMP. Use ICMP block inversion to allow selected ICMP types:
 
 ```bash
+# Inspect ICMP type definition
 firewall-cmd --info-icmptype=echo-request
 
+# Invert ICMP blocking and allow echo-request in the drop zone
 firewall-cmd --permanent --zone=drop --add-icmp-block-inversion
 firewall-cmd --permanent --zone=drop --add-icmp-block=echo-request
 firewall-cmd --reload
 
+# Verify ICMP inversion and block list
 firewall-cmd --zone=drop --query-icmp-block-inversion
 firewall-cmd --zone=drop --list-icmp-blocks
 ```
@@ -184,6 +194,7 @@ firewall-cmd --zone=drop --list-icmp-blocks
 Allow all ICMP for a protocol:
 
 ```bash
+# Allow ICMP and IPv6-ICMP protocols in the drop zone
 firewall-cmd --permanent --zone=drop --add-protocol=icmp
 firewall-cmd --permanent --zone=drop --add-protocol=ipv6-icmp
 firewall-cmd --reload
@@ -197,14 +208,18 @@ firewall-cmd --reload
 ## Troubleshooting
 
 ```bash
+# Service status
 systemctl status firewalld
 
+# Active zones and full rule inspection
 firewall-cmd --get-active-zones
 firewall-cmd --list-all-zones
 
+# Query specific service or port
 firewall-cmd --zone=<zone> --query-service=<service>
 firewall-cmd --zone=<zone> --query-port=8080/tcp
 
+# Listening socket and firewalld logs
 ss -ltnp '( sport = :8080 )'
 journalctl -u firewalld -b --no-pager -n 100
 ```

@@ -112,6 +112,7 @@ nmcli device reapply <interface>
 Use the profile name returned by `nmcli connection show`.
 
 ```bash
+# Set static IPv4 parameters and reactivate the connection
 nmcli connection modify "<connection-name>" \
   ipv4.method manual \
   ipv4.addresses <ip-address>/<prefix> \
@@ -125,6 +126,7 @@ nmcli connection up "<connection-name>"
 Example:
 
 ```bash
+# Example static IPv4 configuration
 nmcli connection modify "Internal-LAN" \
   ipv4.method manual \
   ipv4.addresses 10.0.0.50/24 \
@@ -138,6 +140,7 @@ nmcli connection up "Internal-LAN"
 Add or remove DNS servers without replacing the current list:
 
 ```bash
+# Add or remove a DNS server entry
 nmcli connection modify "<connection-name>" +ipv4.dns <dns-server>
 nmcli connection modify "<connection-name>" -ipv4.dns <dns-server>
 ```

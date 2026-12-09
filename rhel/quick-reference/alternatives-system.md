@@ -130,6 +130,7 @@ dnf install -y java-21-openjdk-devel
 Return to automatic selection:
 
 ```bash
+# Return to automatic priority-based selection and verify
 alternatives --auto java
 alternatives --display java
 java -version
@@ -138,19 +139,23 @@ java -version
 Select Java 17 noninteractively:
 
 ```bash
+# Target OpenJDK package name
 PKG_NAME=java-17-openjdk
 
+# Locate the matching alternative path
 JAVA_TO_SELECT=$(
     alternatives --display java | \
     grep "family ${PKG_NAME}" | \
     cut -d' ' -f1
 )
 
+# Abort if no matching alternative was found
 test -n "${JAVA_TO_SELECT}" || {
     echo "No Java alternative found for ${PKG_NAME}."
     exit 1
 }
 
+# Apply the selection and verify
 alternatives --set java "${JAVA_TO_SELECT}"
 java -version
 ```
@@ -198,6 +203,7 @@ test -x /usr/lib/jvm/java-17-openjdk/bin/java && \
 For Java 21:
 
 ```bash
+# Java 21 example
 test -x /usr/lib/jvm/java-21-openjdk/bin/java && \
   readlink -f /usr/lib/jvm/java-21-openjdk/bin/java
 
@@ -231,8 +237,10 @@ ES_JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 Validate and restart during approved maintenance:
 
 ```bash
+# Verify configured path
 grep -E '^[[:space:]]*ES_JAVA_HOME=' /etc/sysconfig/elasticsearch
 
+# Restart Elasticsearch and verify service state and logs
 systemctl restart elasticsearch
 systemctl status elasticsearch --no-pager
 journalctl -u elasticsearch -b --no-pager -n 100
@@ -259,9 +267,11 @@ For standard Kibana RPM deployments:
 - Keep Kibana and Elasticsearch at compatible Elastic Stack versions.
 
 ```bash
+# Service status and logs
 systemctl status kibana --no-pager
 journalctl -u kibana -b --no-pager -n 100
 
+# Compare installed Kibana and Elasticsearch versions
 rpm -q kibana
 rpm -q elasticsearch
 ```
