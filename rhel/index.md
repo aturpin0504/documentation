@@ -13,3 +13,4 @@ Operational documentation and daily reference material for Red Hat Enterprise Li
 ## Sections
 
 - **[Quick Reference]({{ '/rhel/quick-reference/' | relative_url }})** — Daily RHEL admin commands, shortcuts, and core system tasks.
+- **[Active Directory Integration]({{ '/rhel/active-directory/' | relative_url }})** — Join RHEL 8–10 systems to Active Directory using SSSD, `realmd`, and POSIX ID mapping.
