@@ -192,46 +192,14 @@ The forward and reverse records must resolve to the same fully qualified domain 
 
 Example values:
 
-|
- Value 
-|
- Example 
-|
-|
----
-|
----
-|
-|
- RHEL hostname 
-|
-`rhel01`
-|
-|
- AD domain 
-|
-`ad.example.com`
-|
-|
- RHEL FQDN 
-|
-`rhel01.ad.example.com`
-|
-|
- IPv4 address 
-|
-`10.20.30.40`
-|
-|
- Forward lookup zone 
-|
-`ad.example.com`
-|
-|
- Reverse lookup zone 
-|
-`30.20.10.in-addr.arpa`
-|
+| Value | Example |
+|---|---|
+| RHEL hostname | `rhel01` |
+| AD domain | `ad.example.com` |
+| RHEL FQDN | `rhel01.ad.example.com` |
+| IPv4 address | `10.20.30.40` |
+| Forward lookup zone | `ad.example.com` |
+| Reverse lookup zone | `30.20.10.in-addr.arpa` |
 
 Use Microsoft DNS Manager or the DNS Server PowerShell module.
 
