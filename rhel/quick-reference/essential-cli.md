@@ -40,6 +40,7 @@ root
 | Rebuild the local man-page index | `mandb` |
 | Display GNU Info documentation | `info <command>` |
 | Display a specific manual-page section | `man <section> <command>` |
+| Display Bash builtin help | <code>help &lt;builtin&gt;</code> |
 
 > **Note:** Square brackets in documentation usually indicate optional values. Do not type them unless explicitly required.
 
@@ -71,12 +72,16 @@ apropos filesystem
 | Display history | `history` |
 | Search displayed history | <code>history &#124; grep -i &lt;pattern&gt;</code> |
 | Interactive history search | `Ctrl-r` |
-| Re-run a command by number | `!<number>` |
+| Re-run a command by number | <code>!&lt;number&gt;</code> |
+| Delete a specific in-memory history entry | <code>history -d &lt;entry_number&gt;</code> |
 | Clear in-memory history | `history -c` |
 | Write in-memory history to the history file | `history -w` |
 
-> **Warning:** `!<number>` immediately executes the selected command. Review the number with `history` first.  
-> **Warning:** `history -c` and `history -w` can permanently remove entries from the current user's history file. Use only when authorized and permitted by retention requirements.
+> **Warning:** <code>!&lt;number&gt;</code> immediately executes the selected command. Review the number with `history` first.  
+> **Warning:** After using <code>history -d &lt;entry_number&gt;</code>, run `history -w` to persist the deletion to the history file for the account running the current shell.  
+> **Warning:** `history -c` followed by `history -w` can permanently remove entries from that account’s history file. Use only when authorized and permitted by retention requirements.  
+> **Note:** Under this guide’s normal administrative workflow, commands run after `sudo -i` affect root’s Bash history file, typically `/root/.bash_history`. Commands run before `sudo -i` affect the invoking user’s history file.  
+> **Note:** Other open Bash sessions for the same account may write previously retained entries back to the history file when they exit. If applicable, close those sessions or remove the entry from each session.
 
 ## I/O Redirection, Pipes, and Pagers
 
@@ -91,8 +96,8 @@ apropos filesystem
 
 | Task | Command |
 |---|---|
-| Write STDOUT to a file | `printf '%s\n' "example output" > output.txt` |
-| Append STDOUT | `printf '%s\n' "additional output" >> output.txt` |
+| Write text to a file (overwrite) | `printf '%s\n' "example output" > output.txt` |
+| Append text to a file | `printf '%s\n' "additional output" >> output.txt` |
 | Discard STDERR | `ls /does-not-exist 2> /dev/null` |
 | Redirect STDOUT and STDERR to one file | `ls /etc /does-not-exist &> command.log` |
 | Save STDOUT and discard STDERR | `ls /etc /does-not-exist > output.txt 2> /dev/null` |
@@ -103,12 +108,21 @@ apropos filesystem
 | Page current-boot journal output | <code>journalctl -b &#124; less</code> |
 | Search command output | <code>&lt;command&gt; &#124; grep -i &lt;pattern&gt;</code> |
 
-```bash
-journalctl -b | grep -i "failed"
-```
 
 > **Bash shorthand:** `&> file` overwrites a file with both STDOUT and STDERR; `&>> file` appends both. `> file 2>&1` is equivalent but unnecessary for this Bash-only reference.  
 > **Tip:** Prefer `pgrep -a <process-name>` to `ps ... | grep ...` when only locating a process by name.
+
+### `printf` Formatted Text
+
+`printf` is a Bash builtin that writes formatted text to STDOUT. Use `>` or `>>` to redirect that output to a file.
+
+Syntax: `printf '<format>' [argument]...`
+
+`%s` writes an argument as text, and `\n` writes a newline. Use a fixed format string and pass variables as separate arguments:
+
+`printf '%s\n' "$variable"`
+
+> **Tip:** Avoid `printf "$variable\n"`. If the variable contains `%`, `printf` can interpret it as a format specification.
 
 ## Environment Variables and Shell Configuration
 
@@ -395,3 +409,4 @@ tmux attach -t scap-scan
 - `man systemctl`
 - `man shutdown`
 - `man tmux`
+- `help printf`
