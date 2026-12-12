@@ -129,25 +129,16 @@ sslverify=1
 
 ## Package Management with `dnf`
 
-```bash
-# Install, remove, and clean dependencies
-dnf install <package>
-dnf install <package1> <package2> <package3>
-dnf install -y <package>
-dnf remove <package>
-dnf autoremove
-
-# Updates and synchronization
-dnf check-update
-dnf update
-dnf update <package>
-dnf distro-sync
-
-# Cache maintenance
-dnf clean all
-dnf clean metadata
-dnf makecache
-```
+| Task | Command |
+|---|---|
+| Install one or more packages | `dnf install <package>` / `dnf install <package1> <package2>` |
+| Install noninteractively | `dnf install -y <package>` |
+| Remove a package | `dnf remove <package>` |
+| Remove unused dependencies | `dnf autoremove` |
+| Check for available updates | `dnf check-update` |
+| Update all or a specific package | `dnf update` / `dnf update <package>` |
+| Synchronize packages with repository versions | `dnf distro-sync` |
+| Clean cache / metadata / rebuild cache | `dnf clean all`; `dnf clean metadata`; `dnf makecache` |
 
 > `dnf check-update` exits with status `100` when updates are available.
 
@@ -156,45 +147,31 @@ dnf makecache
 
 ### Search and Query
 
+| Task | Command |
+|---|---|
+| Search repositories by keyword | `dnf search <keyword>`; `dnf search all <keyword>` |
+| Show package details | `dnf info <package>` |
+| Find which package provides a file | `dnf provides '*/<filename>'` |
+| List all / installed / available / upgradable packages | `dnf list`; `dnf list --installed`; `dnf list --available`; `dnf list --upgrades` |
+| Filter installed or available packages | `dnf list --installed <pattern>`; `dnf list --available <pattern>` |
+| Search installed RPMs | <code>rpm -qa &#124; grep -i &lt;pattern&gt;</code> |
+| Query installed package info / files / file owner | `rpm -qi <package-name>`; `rpm -ql <package-name>`; `rpm -qf <path>` |
+| Query repository package files / dependencies / reverse deps | `dnf repoquery -l <package-name>`; `dnf repoquery --requires <package-name>`; `dnf repoquery --whatrequires <package-name>` |
+
+Examples:
+
 ```bash
-# Search repositories and find package providers
-dnf search <keyword>
-dnf search all <keyword>
-dnf info <package>
-dnf provides '*/<filename>'
 dnf provides /usr/sbin/semanage
-
-# List installed, available, and upgradable packages
-dnf list
-dnf list <package>
-dnf list --installed
-dnf list --available
-dnf list --upgrades
-dnf list --available <pattern>
-dnf list --installed <pattern>
-
-# Query local RPM database
-rpm -qa | grep -i <pattern>
-rpm -qi <package-name>
 rpm -qf /usr/sbin/sshd
-rpm -ql <package-name>
-
-# Query repository package contents and dependencies
-dnf repoquery -l <package-name>
-dnf repoquery --requires <package-name>
-dnf repoquery --whatrequires <package-name>
 ```
 
 ### Package Groups
 
-```bash
-# List, inspect, install, or remove package groups
-dnf group list
-dnf group list --hidden
-dnf group info "Group Name"
-dnf group install "Group Name"
-dnf group remove "Group Name"
-```
+| Task | Command |
+|---|---|
+| List visible / hidden package groups | `dnf group list`; `dnf group list --hidden` |
+| Inspect a package group | `dnf group info "<group-name>"` |
+| Install / remove a package group | `dnf group install "<group-name>"`; `dnf group remove "<group-name>"` |
 
 > Group availability depends on enabled and synchronized repositories. Library/Default Organization View hosts consume groups available in Library.
 
@@ -210,15 +187,12 @@ Some RHEL 8/9 Application Streams use DNF modules.
 | Stream | Major module version, such as `php:8.2`. |
 | Profile | Use-case package set, such as `common`, `minimal`, or `devel`. |
 
-```bash
-# List, enable, install, or reset module streams
-dnf module list
-dnf module list <module-name>
-dnf module enable <module>:<stream>
-dnf module install <module>:<stream>/<profile>
-dnf module reset <module-name>
-dnf distro-sync
-```
+| Task | Command |
+|---|---|
+| List all / specific module streams | `dnf module list`; `dnf module list <module-name>` |
+| Enable a module stream | `dnf module enable <module>:<stream>` |
+| Install a module stream profile | `dnf module install <module>:<stream>/<profile>` |
+| Reset module state and sync | `dnf module reset <module-name>`; `dnf distro-sync` |
 
 {: .warning }
 > Only one stream can be active per module. Before enabling, resetting, or switching streams, review package replacements, removals, downgrades, and upgrades.
@@ -227,13 +201,10 @@ dnf distro-sync
 
 RHEL 10 Application Streams are RPM content; modularity is deprecated and is not intended for RHEL 10 Application Streams.
 
-```bash
-# Search, inspect, and install standard RPMs
-dnf search <package>
-dnf info <package>
-dnf install <package>
-dnf repoquery --info <package>
-```
+| Task | Command |
+|---|---|
+| Search / inspect / install standard RPMs | `dnf search <package>`; `dnf info <package>`; `dnf install <package>` |
+| Query repository package metadata | `dnf repoquery --info <package>` |
 
 ## PHP Version Upgrades
 
@@ -396,38 +367,23 @@ Run the approved application functional test, health check, or smoke test before
 
 Use `dnf` for dependency-aware installation and updates. Use `rpm` primarily for installed-package queries, local RPM inspection, verification, and signatures.
 
-```bash
-# Uninstalled RPM inspection
-rpm -qp package.rpm
-rpm -qpi package.rpm
-rpm -qpl package.rpm
-
-# Installed package queries
-rpm -qi package-name
-rpm -ql package-name
-rpm -qf /path/to/file
-
-# Verification and signature checks
-rpm -V package-name
-rpm -Va
-rpm --checksig package.rpm
-
-# Import and list RPM public keys
-rpm --import RPM-GPG-KEY-custom
-rpm -qa 'gpg-pubkey*'
-```
+| Task | Command |
+|---|---|
+| Query uninstalled RPM name / info / file list | `rpm -qp <file.rpm>`; `rpm -qpi <file.rpm>`; `rpm -qpl <file.rpm>` |
+| Query installed package info / files / file owner | `rpm -qi <package-name>`; `rpm -ql <package-name>`; `rpm -qf <path>` |
+| Verify installed package / all packages | `rpm -V <package-name>`; `rpm -Va` |
+| Verify RPM signature | `rpm --checksig <file.rpm>` |
+| Import / list RPM public keys | `rpm --import <key-file>`; `rpm -qa 'gpg-pubkey*'` |
 
 > `rpm -V` compares installed files with the RPM database. Configuration-file changes can be expected; investigate unexpected results before remediation.
 
 ## DNF Transaction History
 
-```bash
-# Inspect, undo, or redo DNF transactions
-dnf history
-dnf history info <transaction-id>
-dnf history undo <transaction-id>
-dnf history redo <transaction-id>
-```
+| Task | Command |
+|---|---|
+| List DNF transactions | `dnf history` |
+| Inspect a transaction | `dnf history info <transaction-id>` |
+| Undo / redo a transaction | `dnf history undo <transaction-id>`; `dnf history redo <transaction-id>` |
 
 {: .warning }
 > Review transaction and dependency details before `undo` or `redo`. Later package changes can prevent complete reversal.
@@ -482,11 +438,7 @@ rpm --import RPM-GPG-KEY-custom
 rpm -qa 'gpg-pubkey*'
 ```
 
-Configure the signing identity in the signing user's `~/.rpmmacros`:
-
-```text
-%_gpg_name <key-id-or-identity>
-```
+Configure the signing identity (`%_gpg_name <key-id-or-identity>`) in the signing user's `~/.rpmmacros`:
 
 ```bash
 # Append GPG signing identity to ~/.rpmmacros and verify
@@ -636,15 +588,16 @@ Remove or disassociate the Satellite Content Credential only after affected repo
 
 ## References
 
-- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
-- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
-- [Red Hat Enterprise Linux 10: Managing software with the DNF tool](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_software_with_the_dnf_tool/)
-- [Red Hat Enterprise Linux 10: Packaging and distributing software](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/packaging_and_distributing_software/)
-- [Red Hat Satellite 6.16: Managing content](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/)
-- [Red Hat Satellite 6.16: Managing activation keys](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/managing_activation_keys_content-management)
-- `man dnf`
-- `man rpm`
-- `man rpmsign`
-- `man subscription-manager`
-- `man createrepo_c`
-- `man gpg`
+| Topic | Reference |
+|---|---|
+| RHEL 8 documentation | [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/) |
+| RHEL 9 documentation | [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/) |
+| Managing software with DNF (RHEL 10) | [Red Hat Enterprise Linux 10: Managing software with the DNF tool](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_software_with_the_dnf_tool/) |
+| Packaging and distributing software | [Red Hat Enterprise Linux 10: Packaging and distributing software](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/packaging_and_distributing_software/) |
+| Satellite 6.16: Managing content | [Red Hat Satellite 6.16: Managing content](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/) |
+| Satellite 6.16: Activation keys | [Red Hat Satellite 6.16: Managing activation keys](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/managing_activation_keys_content-management) |
+| DNF package manager | `man dnf` |
+| RPM package manager & signing | `man rpm`; `man rpmsign` |
+| Subscription Manager | `man subscription-manager` |
+| Repository metadata | `man createrepo_c` |
+| GNU Privacy Guard | `man gpg` |

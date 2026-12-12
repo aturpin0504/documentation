@@ -10,11 +10,7 @@ nav_order: 1
 ## Purpose
 
 This procedure delegates the Active Directory permissions required for an
-approved security group to retrieve KDS root-key information using:
-
-```powershell
-Get-KdsRootKey
-```
+approved security group to retrieve KDS root-key information using `Get-KdsRootKey`.
 
 The procedure is intended for authorized Active Directory administrators who
 need to grant a defined administrative group read access to existing and future
@@ -47,14 +43,7 @@ group:
 
 2. **Locates the KDS configuration**
    - Queries a writable domain controller in the forest-root domain.
-   - Builds the distinguished name (DN) of the KDS root-key container:
-
-   ```text
-   CN=Master Root Keys,
-   CN=Group Key Distribution Service,
-   CN=Services,
-   CN=Configuration,...
-   ```
+   - Builds the distinguished name (DN) of the KDS root-key container: `CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,CN=Configuration,...`.
 
 3. **Discovers the current KDS root-key objects**
    - Finds all objects of class `msKds-ProvRootKey` below the KDS root-key
@@ -126,23 +115,14 @@ $ApplyChanges = $false
 
 1. Copy the script into PowerShell ISE or another approved PowerShell host.
 2. Update `$ForestRootDC`, `$GroupDomain`, and `$GroupName`.
-3. Confirm the initial setting is:
-
-   ```powershell
-   $ApplyChanges = $false
-   ```
-
+3. Confirm the initial setting is `$ApplyChanges = $false`.
 4. Run the complete script.
 5. Review the **Planned changes** output. Confirm that:
    - the target group is correct;
    - the KDS container DN is correct;
    - direct ACEs apply only to existing KDS root-key objects;
    - inherited ACEs apply only to descendant `msKds-ProvRootKey` objects.
-6. If the planned changes are approved, change the setting to:
-
-   ```powershell
-   $ApplyChanges = $true
-   ```
+6. If the planned changes are approved, change the setting to `$ApplyChanges = $true`.
 
 7. Rerun the complete script.
 8. Confirm the script reports that ACL changes were committed.
@@ -686,27 +666,16 @@ security descriptor update has replicated to the local domain controller.
 Run these commands from the domain controller whose replica state you want to
 inspect.
 
-### Check the existing KDS root-key object
+### Check replication metadata
 
-```powershell
-repadmin /showobjmeta $env:COMPUTERNAME `
-    "CN=<KDS-ROOT-KEY-GUID>,CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,CN=Configuration,DC=<FOREST-ROOT-DOMAIN>,DC=<TLD>"
-```
-
-### Check the KDS root-key container
-
-```powershell
-repadmin /showobjmeta $env:COMPUTERNAME `
-    "CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,CN=Configuration,DC=<FOREST-ROOT-DOMAIN>,DC=<TLD>"
-```
+| Target | Command |
+|---|---|
+| Existing KDS root-key object | `repadmin /showobjmeta $env:COMPUTERNAME "CN=<KDS-ROOT-KEY-GUID>,CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,CN=Configuration,DC=<FOREST-ROOT-DOMAIN>,DC=<TLD>"` |
+| KDS root-key container | `repadmin /showobjmeta $env:COMPUTERNAME "CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,CN=Configuration,DC=<FOREST-ROOT-DOMAIN>,DC=<TLD>"` |
 
 ### Interpret the replication metadata
 
-In each command's output, locate the row for:
-
-```text
-nTSecurityDescriptor
-```
+In each command's output, locate the `nTSecurityDescriptor` row.
 
 After an ACL change replicates, expect one or more of the following values to
 advance relative to the pre-change baseline:
@@ -773,18 +742,7 @@ DomainController : <directory object reference>
 KeyValueLength   : 64
 ```
 
-The key validation conditions are:
-
-```text
-IsFormatValid  : True
-KeyValueLength : 64
-```
-
-Do not run commands that display, export, serialize, or save:
-
-```powershell
-$kdsKeys.KeyValue
-```
+The key validation conditions are `IsFormatValid: True` and `KeyValueLength: 64`. Do not run commands that display, export, serialize, or save `$kdsKeys.KeyValue`.
 
 ## Troubleshooting
 

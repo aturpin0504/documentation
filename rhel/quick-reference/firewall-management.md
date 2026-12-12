@@ -51,20 +51,15 @@ Zones apply incoming-traffic rules by source network, interface, or default zone
 
 > Firewalld policies and zone targets can add behavior beyond this model. Avoid overlapping source and interface assignments unless deliberate and tested.
 
-```bash
-# Query available, default, and active zones
-firewall-cmd --get-zones
-firewall-cmd --get-default-zone
-firewall-cmd --get-active-zones
-
-# Inspect zone rules
-firewall-cmd --list-all
-firewall-cmd --zone=<zone> --list-all
-firewall-cmd --list-all-zones
-
-# Change default zone
-firewall-cmd --set-default-zone=<zone>
-```
+| Task | Command |
+|---|---|
+| List available zones | `firewall-cmd --get-zones` |
+| Show default zone | `firewall-cmd --get-default-zone` |
+| Show active zones | `firewall-cmd --get-active-zones` |
+| Inspect default zone rules | `firewall-cmd --list-all` |
+| Inspect a specific zone | `firewall-cmd --zone=<zone> --list-all` |
+| Inspect all zones | `firewall-cmd --list-all-zones` |
+| Change default zone | `firewall-cmd --set-default-zone=<zone>` |
 
 > **Default-zone impact:** Changing the default zone affects connections and interfaces using that default, including new unassigned NetworkManager connections. Profiles with explicit `connection.zone` assignments are unchanged.
 >
@@ -96,24 +91,24 @@ firewall-cmd --get-default-zone
 
 Prefer predefined firewalld services when available.
 
+| Task | Command |
+|---|---|
+| List available predefined services | `firewall-cmd --get-services` |
+| List enabled services in default zone | `firewall-cmd --list-services` |
+| Inspect a service definition | `firewall-cmd --info-service=<service>` |
+| Add a service permanently | `firewall-cmd --permanent --zone=<zone> --add-service=<service>` |
+| Remove a service permanently | `firewall-cmd --permanent --zone=<zone> --remove-service=<service>` |
+| Add a port permanently | `firewall-cmd --permanent --zone=<zone> --add-port=<port>/<protocol>` |
+| Remove a port permanently | `firewall-cmd --permanent --zone=<zone> --remove-port=<port>/<protocol>` |
+| Apply permanent changes | `firewall-cmd --reload` |
+| Verify zone services / ports | `firewall-cmd --zone=<zone> --list-services`; `firewall-cmd --zone=<zone> --list-ports` |
+
+Example:
+
 ```bash
-# Available and enabled services
-firewall-cmd --get-services
-firewall-cmd --list-services
 firewall-cmd --info-service=http
-
-# Add or remove a service
-firewall-cmd --permanent --zone=<zone> --add-service=<service>
-firewall-cmd --permanent --zone=<zone> --remove-service=<service>
-
-# Add or remove a port
-firewall-cmd --permanent --zone=<zone> --add-port=8080/tcp
-firewall-cmd --permanent --zone=<zone> --remove-port=8080/tcp
-
-# Apply and verify
+firewall-cmd --permanent --zone=public --add-port=8080/tcp
 firewall-cmd --reload
-firewall-cmd --zone=<zone> --list-services
-firewall-cmd --zone=<zone> --list-ports
 ```
 
 ## Custom Firewalld Services
@@ -207,22 +202,15 @@ firewall-cmd --reload
 
 ## Troubleshooting
 
-```bash
-# Service status
-systemctl status firewalld
-
-# Active zones and full rule inspection
-firewall-cmd --get-active-zones
-firewall-cmd --list-all-zones
-
-# Query specific service or port
-firewall-cmd --zone=<zone> --query-service=<service>
-firewall-cmd --zone=<zone> --query-port=8080/tcp
-
-# Listening socket and firewalld logs
-ss -ltnp '( sport = :8080 )'
-journalctl -u firewalld -b --no-pager -n 100
-```
+| Check | Command |
+|---|---|
+| Service status | `systemctl status firewalld` |
+| Active zones | `firewall-cmd --get-active-zones` |
+| Full rule inspection across zones | `firewall-cmd --list-all-zones` |
+| Query a service in a zone | `firewall-cmd --zone=<zone> --query-service=<service>` |
+| Query a port in a zone | `firewall-cmd --zone=<zone> --query-port=8080/tcp` |
+| Inspect listening socket | `ss -ltnp '( sport = :8080 )'` |
+| Recent `firewalld` logs | `journalctl -u firewalld -b --no-pager -n 100` |
 
 ## Important Tips
 
@@ -237,9 +225,11 @@ journalctl -u firewalld -b --no-pager -n 100
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Using and configuring firewalld](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_firewalls_and_packet_filters/using-and-configuring-firewalld)
-- `man firewall-cmd`
-- `man firewalld`
-- `man firewalld.zone`
-- `man firewalld.service`
-- `man nmcli`
+| Topic | Reference |
+|---|---|
+| Using and configuring `firewalld` | [Red Hat Enterprise Linux 10: Using and configuring firewalld](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_firewalls_and_packet_filters/using-and-configuring-firewalld) |
+| Firewall CLI | `man firewall-cmd` |
+| Firewall daemon | `man firewalld` |
+| Firewall zones | `man firewalld.zone` |
+| Firewall service definitions | `man firewalld.service` |
+| NetworkManager CLI | `man nmcli` |

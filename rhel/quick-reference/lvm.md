@@ -24,29 +24,17 @@ Create, extend, inspect, and mount LVM storage.
 | Volume Group (VG) | Storage pool created from one or more PVs. |
 | Logical Volume (LV) | Virtual block device allocated from VG capacity. |
 
-```text
-Disk or partition → PV → VG → LV → File system → Mount point
-```
+Storage stacks in order: Disk or partition → PV → VG → LV → File system → Mount point.
 
 ## Inspect Storage
 
-```bash
-# Disks, partitions, file systems, and mount points
-lsblk -f
-
-# LVM summaries and details
-pvs
-vgs
-lvs
-pvdisplay
-vgdisplay
-lvdisplay
-
-# UUIDs, mounted sources, and capacity
-blkid
-df -h
-findmnt
-```
+| Task | Command |
+|---|---|
+| List disks, partitions, file systems, and mount points | `lsblk -f` |
+| Summarize PVs, VGs, and LVs | `pvs`; `vgs`; `lvs` |
+| Detailed PV, VG, and LV properties | `pvdisplay`; `vgdisplay`; `lvdisplay` |
+| Show block device UUIDs and types | `blkid` |
+| Show mounted capacity and sources | `df -h`; `findmnt` |
 
 ## Create New LVM Storage
 
@@ -206,32 +194,22 @@ mkfs.xfs /dev/<vg-name>/lvdata2
 
 ## Common LVM Commands
 
-```bash
-# PVs
-pvcreate /dev/sdb
-pvresize /dev/sda2
-pvs
-pvdisplay
-pvremove /dev/sdb
-
-# VGs
-vgcreate vgdata /dev/sdb
-vgextend vgdata /dev/sdc
-vgreduce vgdata /dev/sdc
-vgs
-vgdisplay
-vgremove vgdata
-
-# LVs
-lvcreate -n lvdata -L 10G vgdata
-lvcreate -n lvdata -l 50%FREE vgdata
-lvcreate -n lvdata -l 100%FREE vgdata
-lvextend -L +5G -r /dev/vgdata/lvdata
-lvextend -l +100%FREE -r /dev/vgdata/lvdata
-lvs
-lvdisplay
-lvremove /dev/vgdata/lvdata
-```
+| Layer | Task | Command |
+|---|---|---|
+| PV | Initialize a PV | `pvcreate <device>` |
+| PV | Resize a PV after disk/partition expansion | `pvresize <device>` |
+| PV | List / inspect PVs | `pvs`; `pvdisplay` |
+| PV | Remove PV metadata | `pvremove <device>` |
+| VG | Create a VG | `vgcreate <vg-name> <pv-path>` |
+| VG | Add / remove a PV from a VG | `vgextend <vg-name> <pv-path>`; `vgreduce <vg-name> <pv-path>` |
+| VG | List / inspect VGs | `vgs`; `vgdisplay` |
+| VG | Remove a VG | `vgremove <vg-name>` |
+| LV | Create a fixed-size LV | `lvcreate -n <lv-name> -L <size> <vg-name>` |
+| LV | Create an LV using percentage of free VG space | `lvcreate -n <lv-name> -l 100%FREE <vg-name>` |
+| LV | Extend an LV and resize its file system | `lvextend -L +<size> -r /dev/<vg-name>/<lv-name>` |
+| LV | Extend an LV to all free VG space and resize | `lvextend -l +100%FREE -r /dev/<vg-name>/<lv-name>` |
+| LV | List / inspect LVs | `lvs`; `lvdisplay` |
+| LV | Remove an LV | `lvremove /dev/<vg-name>/<lv-name>` |
 
 {: .warning }
 > `pvremove`, `vgremove`, and `lvremove` destroy LVM metadata or LVs.
@@ -342,21 +320,15 @@ swapon --show
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Configuring and managing logical volumes](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_logical_volumes/)
-- [Red Hat Enterprise Linux 10: Managing file systems](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_file_systems/)
-- [Red Hat Enterprise Linux 10: Getting started with swap](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_storage_devices/getting-started-with-swap)
-- `man lvm`
-- `man pvcreate`
-- `man pvresize`
-- `man vgcreate`
-- `man vgextend`
-- `man vgreduce`
-- `man lvcreate`
-- `man lvextend`
-- `man mkfs.xfs`
-- `man mkfs.ext4`
-- `man mkswap`
-- `man swapon`
-- `man swapoff`
-- `man fstab`
-- `man findmnt`
+| Topic | Reference |
+|---|---|
+| Configuring and managing logical volumes | [Red Hat Enterprise Linux 10: Configuring and managing logical volumes](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_logical_volumes/) |
+| Managing file systems | [Red Hat Enterprise Linux 10: Managing file systems](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_file_systems/) |
+| Getting started with swap | [Red Hat Enterprise Linux 10: Getting started with swap](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_storage_devices/getting-started-with-swap) |
+| LVM overview | `man lvm` |
+| Physical volumes | `man pvcreate`; `man pvresize` |
+| Volume groups | `man vgcreate`; `man vgextend`; `man vgreduce` |
+| Logical volumes | `man lvcreate`; `man lvextend` |
+| File systems | `man mkfs.xfs`; `man mkfs.ext4`; `man mkswap` |
+| Swap activation | `man swapon`; `man swapoff` |
+| Mount table and verification | `man fstab`; `man findmnt` |

@@ -16,18 +16,18 @@ Time-zone, NTP client, and NTP server configuration.
 
 ## `timedatectl`
 
+| Task | Command |
+|---|---|
+| Display current time and NTP settings | `timedatectl` |
+| List available time zones | `timedatectl list-timezones` |
+| Set local display time zone | `timedatectl set-timezone <timezone>` |
+| Enable NTP synchronization | `timedatectl set-ntp true` |
+| Convert a Unix timestamp | `date -d @<timestamp>` |
+
+Examples:
+
 ```bash
-# Display time settings
-timedatectl
-
-# List or set the local display time zone
-timedatectl list-timezones
 timedatectl set-timezone America/New_York
-
-# Enable NTP synchronization when supported by the configured service
-timedatectl set-ntp true
-
-# Convert a Unix timestamp
 date -d @1732032000
 ```
 
@@ -37,25 +37,18 @@ date -d @1732032000
 
 Chrony provides the `chronyd` NTP client/server daemon and `chronyc` monitoring utility.
 
-```bash
-# Manage chronyd service
-systemctl status chronyd
-systemctl enable --now chronyd
-systemctl restart chronyd
-
-# Inspect time sources and synchronization status
-chronyc sources -v
-chronyc tracking
-chronyc activity
-```
+| Task | Command |
+|---|---|
+| Check `chronyd` service status | `systemctl status chronyd` |
+| Enable and start `chronyd` | `systemctl enable --now chronyd` |
+| Restart `chronyd` | `systemctl restart chronyd` |
+| Inspect time sources | `chronyc sources -v` |
+| Show synchronization tracking | `chronyc tracking` |
+| Show active/inactive source count | `chronyc activity` |
 
 ## Configure an NTP Client
 
-Edit `/etc/chrony.conf` and use approved internal time sources.
-
-```bash
-vi /etc/chrony.conf
-```
+Edit `/etc/chrony.conf` and use approved internal time sources:
 
 ```ini
 # /etc/chrony.conf
@@ -173,25 +166,13 @@ firewall-cmd --reload
 
 ## Troubleshooting
 
-```bash
-# Service status
-systemctl status chronyd
-
-# Active configuration
-grep -E '^(server|pool|allow|makestep|rtcsync)' /etc/chrony.conf
-
-# Sources and synchronization
-chronyc sources -v
-chronyc tracking
-chronyc activity
-
-# Chrony logs
-journalctl -u chronyd -b --no-pager -n 100
-
-# NTP-server firewall rules
-firewall-cmd --list-services
-firewall-cmd --list-ports
-```
+| Check | Command |
+|---|---|
+| Check `chronyd` service status | `systemctl status chronyd` |
+| Inspect active `chrony.conf` directives | `grep -E '^(server|pool|allow|makestep|rtcsync)' /etc/chrony.conf` |
+| Inspect sources, tracking, and activity | `chronyc sources -v`; `chronyc tracking`; `chronyc activity` |
+| Review recent `chronyd` logs | `journalctl -u chronyd -b --no-pager -n 100` |
+| Check NTP-server firewall rules | `firewall-cmd --list-services`; `firewall-cmd --list-ports` |
 
 ## Important Tips
 
@@ -206,10 +187,11 @@ firewall-cmd --list-ports
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Configuring time synchronization](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_time_synchronization/)
-- [DISA STIGs and SRGs](https://public.cyber.mil/stigs/)
-- `man timedatectl`
-- `man chrony.conf`
-- `man chronyd`
-- `man chronyc`
-- `man firewall-cmd`
+| Topic | Reference |
+|---|---|
+| Configuring time synchronization | [Red Hat Enterprise Linux 10: Configuring time synchronization](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_time_synchronization/) |
+| Security baselines | [DISA STIGs and SRGs](https://public.cyber.mil/stigs/) |
+| Time and date CLI | `man timedatectl` |
+| Chrony configuration | `man chrony.conf` |
+| Chrony daemon & CLI | `man chronyd`; `man chronyc` |
+| Firewall CLI | `man firewall-cmd` |

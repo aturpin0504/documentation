@@ -16,14 +16,13 @@ SSH service management, hardening, key authentication, alternate ports, troubles
 
 ## SSH Service Management
 
-```bash
-# Manage sshd service and inspect logs
-systemctl status sshd
-systemctl enable --now sshd
-systemctl reload sshd
-systemctl restart sshd
-journalctl -u sshd -b
-```
+| Task | Command |
+|---|---|
+| Check `sshd` status | `systemctl status sshd` |
+| Enable and start `sshd` | `systemctl enable --now sshd` |
+| Reload `sshd` configuration | `systemctl reload sshd` |
+| Restart `sshd` | `systemctl restart sshd` |
+| Inspect current-boot `sshd` logs | `journalctl -u sshd -b` |
 
 > Use `reload` for supported configuration changes. Restart `sshd` when required, such as after a listening-port change.
 
@@ -50,11 +49,7 @@ restorecon -RFv /etc/ssh
 
 ## SSH Server Configuration
 
-Use a local drop-in:
-
-```bash
-vi /etc/ssh/sshd_config.d/60-local-hardening.conf
-```
+Create a local drop-in such as `/etc/ssh/sshd_config.d/60-local-hardening.conf`:
 
 ```ini
 # /etc/ssh/sshd_config.d/60-local-hardening.conf
@@ -98,9 +93,7 @@ systemctl reload sshd
 | `/etc/issue` | Console-login banner. |
 | `/etc/issue.net` | Network-login banner when configured with `Banner`. |
 
-```bash
-vi /etc/ssh/sshd_config.d/60-login-banner.conf
-```
+Create a drop-in such as `/etc/ssh/sshd_config.d/60-login-banner.conf`:
 
 ```ini
 Banner /etc/issue.net
@@ -114,9 +107,7 @@ systemctl reload sshd
 
 ## Change the SSH Port
 
-```bash
-vi /etc/ssh/sshd_config.d/60-port.conf
-```
+Configure the port in a drop-in such as `/etc/ssh/sshd_config.d/60-port.conf`:
 
 ```ini
 Port 2022
@@ -183,25 +174,14 @@ Install keys in the home directory returned by `getent passwd`, using AD-account
 
 ## SSH Troubleshooting
 
-```bash
-# Verbose client connection tests
-ssh -vvv <user>@<host>
-ssh -p 2022 -vvv <user>@<host>
-
-# Server logs
-journalctl -u sshd -b --no-pager -n 100
-journalctl -u sshd -f
-
-# SELinux port labels and active listeners
-semanage port -l | grep ssh_port_t
-ss -ltnp '( sport = :22 )'
-ss -ltnp '( sport = :2022 )'
-
-# Firewall, name resolution, and routing
-firewall-cmd --list-all
-getent hosts <host>
-ip route get <host>
-```
+| Check | Command |
+|---|---|
+| Verbose client connection test | `ssh -vvv <user>@<host>`; `ssh -p 2022 -vvv <user>@<host>` |
+| Server logs (current boot / live) | `journalctl -u sshd -b --no-pager -n 100`; `journalctl -u sshd -f` |
+| SELinux SSH port labels | <code>semanage port -l &#124; grep ssh_port_t</code> |
+| Active SSH listeners | `ss -ltnp '( sport = :22 )'`; `ss -ltnp '( sport = :2022 )'` |
+| Firewall rules | `firewall-cmd --list-all` |
+| Name resolution and routing | `getent hosts <host>`; `ip route get <host>` |
 
 > Do not assume `/var/log/secure` exists. Start with `journalctl -u sshd`; review rsyslog text logs only when configured locally.
 
@@ -209,13 +189,7 @@ ip route get <host>
 
 ### Disable One Public Key
 
-Remove or comment the applicable `authorized_keys` line:
-
-```bash
-vi ~/.ssh/authorized_keys
-```
-
-Test another approved authentication method before closing the active session.
+Remove or comment out the applicable line in `~/.ssh/authorized_keys`, and test another approved authentication method before closing the active session.
 
 ### Restrict a Local Account
 
@@ -249,9 +223,7 @@ systemctl reload sshd
 
 ## SFTP
 
-```bash
-sftp <user>@<host>
-```
+Connect to a remote host with `sftp <user>@<host>`.
 
 | Task | SFTP command |
 |---|---|
@@ -278,14 +250,11 @@ sftp <user>@<host>
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Using secure communications with OpenSSH](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/securing_networks/)
-- [Red Hat Enterprise Linux 10: Configuring OpenSSH using RHEL system roles](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/automating_system_administration_by_using_rhel_system_roles/configuring-the-openssh-server-and-client-by-using-rhel-system-roles)
-- `man ssh`
-- `man sshd`
-- `man sshd_config`
-- `man ssh_config`
-- `man sftp`
-- `man ssh-keygen`
-- `man ssh-copy-id`
-- `man semanage-port`
-- `man restorecon`
+| Topic | Reference |
+|---|---|
+| Using secure communications with OpenSSH | [Red Hat Enterprise Linux 10: Using secure communications with OpenSSH](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/securing_networks/) |
+| Configuring OpenSSH using RHEL system roles | [Red Hat Enterprise Linux 10: Configuring OpenSSH using RHEL system roles](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/automating_system_administration_by_using_rhel_system_roles/configuring-the-openssh-server-and-client-by-using-rhel-system-roles) |
+| SSH client & server | `man ssh`; `man sshd` |
+| SSH configuration files | `man sshd_config`; `man ssh_config` |
+| SFTP & key tools | `man sftp`; `man ssh-keygen`; `man ssh-copy-id` |
+| SELinux ports & contexts | `man semanage-port`; `man restorecon` |

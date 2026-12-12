@@ -40,17 +40,12 @@ tmux attach -t satellite-maintenance
 
 Run checks before and after significant maintenance.
 
-```bash
-# Run health check
-satellite-maintain health check
-
-# Inspect and manage Satellite services
-satellite-maintain service list
-satellite-maintain service status
-satellite-maintain service stop
-satellite-maintain service start
-satellite-maintain service restart
-```
+| Task | Command |
+|---|---|
+| Run Satellite health check | `satellite-maintain health check` |
+| List Satellite services | `satellite-maintain service list` |
+| Check Satellite service status | `satellite-maintain service status` |
+| Stop / start / restart services | `satellite-maintain service stop`; `satellite-maintain service start`; `satellite-maintain service restart` |
 
 > Use service stop, start, and restart only under an approved troubleshooting, recovery, backup, or maintenance procedure.
 
@@ -152,11 +147,7 @@ A Subscription Manifest (`.zip`) carries Red Hat entitlements and CDN certificat
 
 ### Import or Refresh
 
-**Web UI:**
-
-```text
-Content → Subscriptions → Manage Manifest → Upload
-```
+**Web UI:** Navigate to **Content → Subscriptions → Manage Manifest → Upload**.
 
 **Hammer:**
 
@@ -189,16 +180,13 @@ hammer subscription refresh-manifest \
 
 Satellite locks direct package management by default. Use `satellite-maintain packages` for Satellite Server and Capsule Server packages.
 
-```bash
-# Check for updates and manage packages via satellite-maintain
-satellite-maintain packages --help
-satellite-maintain packages check-update
-
-satellite-maintain packages install <package-name>
-satellite-maintain packages update <package-name>
-satellite-maintain packages update <package-name-1> <package-name-2>
-satellite-maintain packages update
-```
+| Task | Command |
+|---|---|
+| View package command help | `satellite-maintain packages --help` |
+| Check for package updates | `satellite-maintain packages check-update` |
+| Install a package | `satellite-maintain packages install <package-name>` |
+| Update specific package(s) | `satellite-maintain packages update <package-name-1> [<package-name-2>]` |
+| Update all available packages | `satellite-maintain packages update` |
 
 {: .warning }
 > `satellite-maintain packages update` with no package names updates all available packages. Confirm repositories, scope, current backup, and maintenance window. The command runs `satellite-installer` after installation or update and can restart services.
@@ -344,11 +332,7 @@ tail -n 200 /var/log/foreman-installer/satellite.log
 
 Use Content Credentials to associate public GPG keys with custom repositories or products.
 
-**Web UI:**
-
-```text
-Content → Content Credentials → Create Content Credential
-```
+**Web UI:** Navigate to **Content → Content Credentials → Create Content Credential**.
 
 | Field | Value |
 |---|---|
@@ -379,12 +363,7 @@ Use custom products and Yum repositories for internally managed software, such a
 
 ### Create Product and Repository
 
-**Web UI:**
-
-```text
-Content → Products → Create Product
-Content → Products → Trellix → New Repository
-```
+**Web UI:** Navigate to **Content → Products → Create Product**, then **Content → Products → Trellix → New Repository**.
 
 | Product field | Example |
 |---|---|
@@ -408,11 +387,7 @@ Content → Products → Trellix → New Repository
 
 Validate origin, signature, version, architecture, dependencies, and approval before upload.
 
-**Web UI:**
-
-```text
-Content → Products → Trellix → Repositories → <repository> → Upload Package
-```
+**Web UI:** Navigate to **Content → Products → Trellix → Repositories → `<repository>` → Upload Package**.
 
 **Hammer:**
 
@@ -431,11 +406,11 @@ hammer repository info --id <repository-id>
 
 ### Publish Through a Content View
 
-```text
-Content → Lifecycle → Content Views → <content-view> → Yum Content → Add Repository
-Content → Lifecycle → Content Views → <content-view> → Publish New Version
-Content → Lifecycle → Content Views → <content-view> → Versions → Promote
-```
+In the **Web UI**, navigate to **Content → Lifecycle → Content Views → `<content-view>`**, then:
+
+1. Open **Yum Content → Add Repository** and add the repository.
+2. Select **Publish New Version**.
+3. Open **Versions → Promote** to promote to the target Lifecycle Environment.
 
 {: .important }
 > A host consumes a package only when the repository is in its assigned Content View, a version is published and promoted to its Lifecycle Environment, the repository is enabled through appropriate host configuration or override, and the host can access the Satellite content path.
@@ -527,18 +502,13 @@ tail -n 200 /var/log/foreman-installer/satellite.log
 
 ## References
 
-- [Red Hat Satellite 6.16: Administering Red Hat Satellite](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/administering_red_hat_satellite/)
-- [Red Hat Satellite 6.16: Updating Red Hat Satellite](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/updating_red_hat_satellite/)
-- [Red Hat Satellite 6.16: Upgrading connected Red Hat Satellite to 6.16](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/upgrading_connected_red_hat_satellite_to_6.16/)
-- [Red Hat Satellite 6.16: Upgrading disconnected Red Hat Satellite to 6.16](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/upgrading_disconnected_red_hat_satellite_to_6.16/)
-- [Red Hat Satellite 6.16: Managing content](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/)
-- [Red Hat Satellite 6.16: Managing packages on the base operating system](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/administering_red_hat_satellite/managing_packages_on_the_base_operating_system_admin)
-- `satellite-maintain --help`
-- `satellite-maintain health --help`
-- `satellite-maintain service --help`
-- `satellite-maintain backup --help`
-- `satellite-maintain packages --help`
-- `satellite-maintain update --help`
-- `satellite-maintain upgrade --help`
-- `hammer --help`
-- `subscription-manager --help`
+| Topic | Reference |
+|---|---|
+| Administering Red Hat Satellite | [Red Hat Satellite 6.16: Administering Red Hat Satellite](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/administering_red_hat_satellite/) |
+| Updating Red Hat Satellite | [Red Hat Satellite 6.16: Updating Red Hat Satellite](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/updating_red_hat_satellite/) |
+| Upgrading connected Satellite | [Red Hat Satellite 6.16: Upgrading connected Red Hat Satellite to 6.16](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/upgrading_connected_red_hat_satellite_to_6.16/) |
+| Upgrading disconnected Satellite | [Red Hat Satellite 6.16: Upgrading disconnected Red Hat Satellite to 6.16](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/upgrading_disconnected_red_hat_satellite_to_6.16/) |
+| Managing content | [Red Hat Satellite 6.16: Managing content](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/managing_content/) |
+| Managing base OS packages | [Red Hat Satellite 6.16: Managing packages on the base operating system](https://docs.redhat.com/en/documentation/red_hat_satellite/6.16/html/administering_red_hat_satellite/managing_packages_on_the_base_operating_system_admin) |
+| `satellite-maintain` CLI | `satellite-maintain --help`; `satellite-maintain health --help`; `satellite-maintain service --help`; `satellite-maintain backup --help`; `satellite-maintain packages --help`; `satellite-maintain update --help`; `satellite-maintain upgrade --help` |
+| Hammer & Subscription Manager | `hammer --help`; `subscription-manager --help` |

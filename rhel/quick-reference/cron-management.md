@@ -17,28 +17,17 @@ Scheduled jobs with `crond`, `run-parts`, and anacron.
 
 `crond` evaluates schedules every minute and runs matching jobs as the designated user.
 
-```bash
-# Check status, enable at boot, and inspect current-boot logs
-systemctl status crond
-systemctl enable --now crond
-journalctl -u crond -b
-```
+| Task | Command |
+|---|---|
+| Check `crond` status | `systemctl status crond` |
+| Enable and start `crond` | `systemctl enable --now crond` |
+| Inspect current-boot `crond` logs | `journalctl -u crond -b` |
 
 > User crontab and `/etc/cron.d/` changes normally do not require restarting `crond`. Use `crontab -e`; do not edit `/var/spool/cron/` directly.
 
 ## Crontab Format
 
-User crontabs run as their owner and omit the username:
-
-```text
-minute hour day-of-month month day-of-week command
-```
-
-`/etc/crontab` and `/etc/cron.d/*` include the user:
-
-```text
-minute hour day-of-month month day-of-week user command
-```
+User crontabs run as their owner and omit the username (`minute hour day-of-month month day-of-week command`), whereas `/etc/crontab` and `/etc/cron.d/*` include the user field (`minute hour day-of-month month day-of-week user command`).
 
 | Field | Valid values | Example |
 |---|---|---|
@@ -134,19 +123,14 @@ CRON_TZ=UTC
 
 ## Manage User Cron Jobs
 
-```bash
-# Root
-crontab -e
-crontab -l
-
-# Another user
-crontab -e -u <username>
-crontab -l -u <username>
-
-# Remove a crontab
-crontab -r
-crontab -r -u <username>
-```
+| Task | Command |
+|---|---|
+| Edit root's crontab | `crontab -e` |
+| List root's crontab | `crontab -l` |
+| Edit another user's crontab | `crontab -e -u <username>` |
+| List another user's crontab | `crontab -l -u <username>` |
+| Remove root's crontab | `crontab -r` |
+| Remove another user's crontab | `crontab -r -u <username>` |
 
 {: .warning }
 > `crontab -r` deletes the selected crontab without opening an editor. List it first when practical.
@@ -179,11 +163,7 @@ journalctl -u crond --since today
 
 ## Periodic Scripts and `run-parts`
 
-Periodic-directory scripts run through local periodic-job configuration, commonly `run-parts`.
-
-```bash
-vi /etc/cron.daily/example-maintenance
-```
+Periodic-directory scripts run through local periodic-job configuration, commonly `run-parts`. Create the script in the target directory (for example, `vi /etc/cron.daily/example-maintenance`):
 
 ```bash
 #!/bin/bash
@@ -257,25 +237,15 @@ cat /etc/cron.d/0hourly
 
 ## Operational Checks
 
-```bash
-# Cron daemon status
-systemctl status crond
-
-# User and system crontabs
-crontab -l
-cat /etc/crontab
-ls -la /etc/cron.d/
-
-# Periodic script directories
-ls -la /etc/cron.hourly/
-ls -la /etc/cron.daily/
-ls -la /etc/cron.weekly/
-ls -la /etc/cron.monthly/
-
-# Anacron schedule and today's cron logs
-cat /etc/anacrontab
-journalctl -u crond --since today
-```
+| Check | Command |
+|---|---|
+| Cron daemon status | `systemctl status crond` |
+| List root's user crontab | `crontab -l` |
+| View main system crontab | `cat /etc/crontab` |
+| List `/etc/cron.d/` drop-ins | `ls -la /etc/cron.d/` |
+| List periodic script directories | `ls -la /etc/cron.hourly/ /etc/cron.daily/ /etc/cron.weekly/ /etc/cron.monthly/` |
+| View anacron schedule | `cat /etc/anacrontab` |
+| View today's `crond` logs | `journalctl -u crond --since today` |
 
 ## Important Tips
 
@@ -290,12 +260,14 @@ journalctl -u crond --since today
 
 ## References
 
-- `man crontab`
-- `man crond`
-- `man anacron`
-- `man anacrontab`
-- `man run-parts`
-- `man systemd.timer`
-- `man journalctl`
-- `man restorecon`
-- `man matchpathcon`
+| Topic | Reference |
+|---|---|
+| User crontab management | `man crontab` |
+| Cron daemon | `man crond` |
+| Anacron command | `man anacron` |
+| Anacron configuration | `man anacrontab` |
+| Periodic script runner | `man run-parts` |
+| Systemd timer units | `man systemd.timer` |
+| Journal logs | `man journalctl` |
+| Restore SELinux contexts | `man restorecon` |
+| Default SELinux file contexts | `man matchpathcon` |

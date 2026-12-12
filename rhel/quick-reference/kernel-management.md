@@ -29,55 +29,34 @@ The Linux kernel manages CPU scheduling, memory, storage, networking, drivers, a
 
 ## Kernel and System Information
 
-```bash
-# Running kernel release and full system info
-uname -r
-uname -a
-
-# RHEL release details
-cat /etc/redhat-release
-cat /etc/os-release
-
-# Host status and kernel boot command line
-hostnamectl status
-cat /proc/cmdline
-```
+| Task | Command |
+|---|---|
+| Show running kernel release | `uname -r` |
+| Show full system/kernel info | `uname -a` |
+| Show RHEL release | `cat /etc/redhat-release` |
+| Show OS release metadata | `cat /etc/os-release` |
+| Show host status | `hostnamectl status` |
+| Show kernel boot command line | `cat /proc/cmdline` |
 
 ## Kernel Messages
 
 Use `journalctl -k` for timestamped kernel logs and `dmesg` for the current kernel ring buffer.
 
-```bash
-# Kernel ring buffer
-dmesg
-dmesg -T
-
-# Kernel journal logs
-journalctl -k -b
-journalctl -k -b -p err
-journalctl -k -f
-
-# Filter kernel logs for errors or device events
-journalctl -k -b | grep -Ei 'error|fail|warn|driver|firmware'
-journalctl /dev/sda
-```
+| Task | Command |
+|---|---|
+| View kernel ring buffer | `dmesg` |
+| View ring buffer with human-readable timestamps | `dmesg -T` |
+| View current-boot kernel journal | `journalctl -k -b` |
+| View current-boot kernel errors | `journalctl -k -b -p err` |
+| Follow live kernel journal | `journalctl -k -f` |
+| Filter kernel logs by keyword | <code>journalctl -k -b &#124; grep -Ei 'error&#124;fail&#124;warn&#124;driver&#124;firmware'</code> |
+| View logs for a device node | `journalctl /dev/sda` |
 
 > Normal `dmesg` timestamps are seconds since boot. Use `journalctl -k` when wall-clock timestamps or persistent logs are needed.
 
 ## Kernel Threads
 
-Kernel threads perform internal tasks such as memory reclaim, writeback, work queues, and software interrupts.
-
-```text
-[kthreadd]
-[kworker/0:1]
-[kswapd0]
-[ksoftirqd/0]
-```
-
-```bash
-ps aux
-```
+Kernel threads perform internal tasks such as memory reclaim, writeback, work queues, and software interrupts, and appear in bracketed names in `ps aux`.
 
 | Thread | Purpose |
 |---|---|
@@ -92,19 +71,16 @@ ps aux
 
 Modules add optional functionality without rebooting, including drivers, storage, networking, and file systems.
 
-```bash
-# List, inspect, and preview
-lsmod
-lsmod | grep -w <module-name>
-modinfo <module-name>
-modinfo -n <module-name>
-modinfo -p <module-name>
-modprobe -n -v <module-name>
-
-# Load or remove
-modprobe <module-name>
-modprobe -r <module-name>
-```
+| Task | Command |
+|---|---|
+| List loaded modules | `lsmod` |
+| Check if a module is loaded | <code>lsmod &#124; grep -w &lt;module-name&gt;</code> |
+| Show module metadata | `modinfo <module-name>` |
+| Show module file path | `modinfo -n <module-name>` |
+| Show module parameters | `modinfo -p <module-name>` |
+| Dry-run loading a module | `modprobe -n -v <module-name>` |
+| Load a module | `modprobe <module-name>` |
+| Unload a module | `modprobe -r <module-name>` |
 
 > Use module names without `.ko`, `.ko.xz`, or other filename extensions.
 
@@ -133,21 +109,16 @@ modprobe -c | grep -E '^(options|blacklist).*<module-name>'
 
 ## PCI, USB, Drivers, and udev
 
-```bash
-# PCI devices and drivers
-lspci
-lspci -nn
-lspci -k
-lspci -k -s <bus-address>
-
-# Ethernet and storage controllers
-lspci -nnk | grep -A 3 -i ethernet
-lspci -nnk | grep -A 3 -Ei 'storage|sata|scsi|raid|nvme'
-
-# USB devices and drivers
-lsusb
-lsusb -t
-```
+| Task | Command |
+|---|---|
+| List PCI devices | `lspci` |
+| Show PCI vendor/device IDs | `lspci -nn` |
+| Show PCI kernel drivers and modules | `lspci -k` |
+| Inspect a specific PCI device | `lspci -k -s <bus-address>` |
+| Filter Ethernet controllers and drivers | <code>lspci -nnk &#124; grep -A 3 -i ethernet</code> |
+| Filter storage controllers and drivers | <code>lspci -nnk &#124; grep -A 3 -Ei 'storage&#124;sata&#124;scsi&#124;raid&#124;nvme'</code> |
+| List USB devices | `lsusb` |
+| Show USB device tree | `lsusb -t` |
 
 | `lspci -k` field | Meaning |
 |---|---|
@@ -391,16 +362,18 @@ uname -r
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Managing, monitoring, and updating the kernel](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/)
-- [Red Hat Enterprise Linux 10: Managing kernel modules](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/managing-kernel-modules)
-- [Red Hat Enterprise Linux 10: Getting started with kernel logging](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/getting-started-with-kernel-logging)
-- `man uname`
-- `man dmesg`
-- `man journalctl`
-- `man lsmod`
-- `man modinfo`
-- `man modprobe`
-- `man grubby`
-- `man lspci`
-- `man udevadm`
-- `man sysctl`
+| Topic | Reference |
+|---|---|
+| Managing, monitoring, and updating the kernel | [Red Hat Enterprise Linux 10: Managing, monitoring, and updating the kernel](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/) |
+| Managing kernel modules | [Red Hat Enterprise Linux 10: Managing kernel modules](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/managing-kernel-modules) |
+| Getting started with kernel logging | [Red Hat Enterprise Linux 10: Getting started with kernel logging](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/getting-started-with-kernel-logging) |
+| System/kernel release | `man uname` |
+| Kernel ring buffer | `man dmesg` |
+| Journal logs | `man journalctl` |
+| List loaded modules | `man lsmod` |
+| Module metadata | `man modinfo` |
+| Load/unload modules | `man modprobe` |
+| Bootloader configuration | `man grubby` |
+| PCI devices | `man lspci` |
+| Udev device management | `man udevadm` |
+| Kernel runtime parameters | `man sysctl` |

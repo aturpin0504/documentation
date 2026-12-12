@@ -162,25 +162,16 @@ rm -f /etc/nologin
 
 These commands apply to **local** accounts. AD password expiration, history, and account policies are normally managed in AD.
 
-```bash
-# Password management
-passwd
-passwd <username>
-passwd -S <username>
-passwd -l <username>
-passwd -u <username>
-passwd -n 30 -w 3 -x 90 <username>
-
-# Account and password aging
-chage -l <username>
-chage -E 2027-12-31 <username>
-chage -M 90 <username>
-chage -m 7 <username>
-chage -W 14 <username>
-chage -I 30 <username>
-chage -M -1 <username>
-chage -E -1 <username>
-```
+| Task | Command |
+|---|---|
+| Change own / user password | `passwd`; `passwd <username>` |
+| Display password status | `passwd -S <username>` |
+| Lock / unlock local password | `passwd -l <username>`; `passwd -u <username>` |
+| Set min, warn, and max password days | `passwd -n <min> -w <warn> -x <max> <username>` |
+| Display account aging details | `chage -l <username>` |
+| Set account expiration date / disable | `chage -E <YYYY-MM-DD> <username>`; `chage -E -1 <username>` |
+| Set max / min / warn / inactive days | `chage -M <days> <username>`; `chage -m <days> <username>`; `chage -W <days> <username>`; `chage -I <days> <username>` |
+| Disable password expiration | `chage -M -1 <username>` |
 
 | `chage` option | Description |
 |---|---|
@@ -214,13 +205,7 @@ Record the profile ID, enabled features (for example, `with-smartcard`, `with-su
 
 ### 2. Use or Create a Custom Profile
 
-If the active profile begins with `custom/`, modify that approved profile. For example, profile `custom/company-sssd` is located at:
-
-```text
-/etc/authselect/custom/company-sssd/
-```
-
-Otherwise, create a custom profile based on `sssd`:
+If the active profile begins with `custom/`, modify that approved profile (for example, `custom/company-sssd` at `/etc/authselect/custom/company-sssd/`). Otherwise, create a custom profile based on `sssd`:
 
 ```bash
 authselect create-profile company-sssd-no-pass-expiry -b sssd --symlink-meta
@@ -228,11 +213,7 @@ authselect create-profile company-sssd-no-pass-expiry -b sssd --symlink-meta
 
 > **Important:** Do **not** use `--symlink-pam`; custom `system-auth` and `password-auth` templates must be copied locally for changes to persist.
 
-The new profile directory is:
-
-```text
-/etc/authselect/custom/company-sssd-no-pass-expiry/
-```
+The new profile directory is `/etc/authselect/custom/company-sssd-no-pass-expiry/`.
 
 ### 3. Back Up and Edit PAM Templates
 
@@ -282,11 +263,7 @@ authselect test \
   --system-auth
 ```
 
-Confirm rendered output contains:
-
-```text
-account     required      pam_unix.so no_pass_expiry
-```
+Confirm rendered output contains `account     required      pam_unix.so no_pass_expiry`.
 
 Select a new profile with its existing required features and create a backup:
 
@@ -312,11 +289,7 @@ authselect select \
   -b
 ```
 
-If the custom profile is already active, apply template changes instead:
-
-```bash
-authselect apply-changes -b
-```
+If the custom profile is already active, apply template changes instead with `authselect apply-changes -b`.
 
 Validate the generated configuration and SSH PAM includes:
 
@@ -409,27 +382,14 @@ enforce_for_root
 
 ## Group Management
 
-```bash
-# Create, rename, or delete local groups
-groupadd appadmins
-groupadd -g 2050 appadmins
-groupmod -n newname oldname
-groupdel appadmins
-
-# Add or remove local members
-usermod -aG appadmins jsmith
-gpasswd -a jsmith appadmins
-gpasswd -d jsmith appadmins
-
-# Display local or AD-resolved groups
-getent group appadmins
-getent group 'Linux Server Admins@ad.example.com'
-
-# List, add, or remove members of a local group
-groupmems -g appadmins -l
-groupmems -g appadmins -a jsmith
-groupmems -g appadmins -d jsmith
-```
+| Task | Command |
+|---|---|
+| Create a local group (with optional GID) | `groupadd <groupname>`; `groupadd -g <gid> <groupname>` |
+| Rename / delete a local group | `groupmod -n <newname> <oldname>`; `groupdel <groupname>` |
+| Add a user to a local secondary group | `usermod -aG <groupname> <username>`; `gpasswd -a <username> <groupname>` |
+| Remove a user from a local group | `gpasswd -d <username> <groupname>` |
+| Display local or AD-resolved group | `getent group <groupname>`; `getent group '<group>@<ad-domain>'` |
+| List / add / remove members via `groupmems` | `groupmems -g <groupname> -l`; `groupmems -g <groupname> -a <user>`; `groupmems -g <groupname> -d <user>` |
 
 > `usermod`, `gpasswd`, and `groupmems` modify local data only. Manage AD membership in AD and verify resolution with `getent group '<group>@<ad-domain>'`.
 
@@ -543,35 +503,18 @@ su -s /bin/bash - <username>
 
 ## References
 
-- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
-- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
-- [Red Hat Enterprise Linux 10: Configuring authentication and authorization](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_authentication_and_authorization_in_rhel/)
-- [Red Hat Enterprise Linux 10: Integrating RHEL systems directly with Windows Active Directory](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/)
-- [Red Hat Enterprise Linux 10: Managing smart card authentication](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_smart_card_authentication/)
-- [Red Hat Enterprise Linux 10: Managing sudo access](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/security_hardening/managing-sudo-access)
-- [Red Hat Knowledgebase: `pam_ssh_agent_auth` removed in RHEL 10](https://access.redhat.com/kb/7148104)
-- `man authselect`
-- `man authselect-profiles`
-- `man pam_unix`
-- `man sshd`
-- `man sshd_config`
-- `man useradd`
-- `man usermod`
-- `man userdel`
-- `man groupadd`
-- `man groupmod`
-- `man groupdel`
-- `man passwd`
-- `man chage`
-- `man faillock`
-- `man faillock.conf`
-- `man pwquality.conf`
-- `man pwhistory.conf`
-- `man sssd`
-- `man sssctl`
-- `man realm`
-- `man sudoers`
-- `man visudo`
-- `man pwck`
-- `man grpck`
-- `man vipw`
+| Topic | Reference |
+|---|---|
+| RHEL 8 documentation | [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/) |
+| RHEL 9 documentation | [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/) |
+| Authentication and authorization (RHEL 10) | [Red Hat Enterprise Linux 10: Configuring authentication and authorization](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_authentication_and_authorization_in_rhel/) |
+| Integrating RHEL with Windows AD | [Red Hat Enterprise Linux 10: Integrating RHEL systems directly with Windows Active Directory](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/) |
+| Managing smart card authentication | [Red Hat Enterprise Linux 10: Managing smart card authentication](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_smart_card_authentication/) |
+| Managing sudo access | [Red Hat Enterprise Linux 10: Managing sudo access](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/security_hardening/managing-sudo-access) |
+| `pam_ssh_agent_auth` removed in RHEL 10 | [Red Hat Knowledgebase: `pam_ssh_agent_auth` removed in RHEL 10](https://access.redhat.com/kb/7148104) |
+| Authselect & PAM | `man authselect`; `man authselect-profiles`; `man pam_unix` |
+| SSH | `man sshd`; `man sshd_config` |
+| Local users & groups | `man useradd`; `man usermod`; `man userdel`; `man groupadd`; `man groupmod`; `man groupdel` |
+| Passwords & lockout | `man passwd`; `man chage`; `man faillock`; `man faillock.conf`; `man pwquality.conf`; `man pwhistory.conf` |
+| SSSD & `realmd` | `man sssd`; `man sssctl`; `man realm` |
+| Sudo & database integrity | `man sudoers`; `man visudo`; `man pwck`; `man grpck`; `man vipw` |

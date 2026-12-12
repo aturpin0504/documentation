@@ -26,24 +26,16 @@ Network inspection, NetworkManager configuration, routing, hostname, and DNS bas
 
 ## Network Validation
 
-```bash
-# Addresses and link state
-ip addr show
-ip addr show dev <interface>
-ip link show
-ip -s link show dev <interface>
-
-# Routing
-ip route show
-ip route get <destination-ip-or-hostname>
-
-# Connectivity
-ping -c 4 <internal-ip-or-hostname>
-
-# Listening, active, TCP, UDP, and process-owned sockets
-ss -tulpn
-ss -tupan
-```
+| Task | Command |
+|---|---|
+| Show all IP addresses | `ip addr show` |
+| Show addresses for one interface | `ip addr show dev <interface>` |
+| Show link state / link statistics | `ip link show`; `ip -s link show dev <interface>` |
+| Show routing table | `ip route show` |
+| Check route to a destination | `ip route get <destination-ip-or-hostname>` |
+| Test ICMP reachability | `ping -c 4 <internal-ip-or-hostname>` |
+| Show listening sockets with owning processes | `ss -tulpn` |
+| Show all active and listening sockets | `ss -tupan` |
 
 A socket is a network endpoint identified by protocol, address, port, and state.
 
@@ -95,17 +87,14 @@ nc -u -z -v -w 5 <hostname-or-ip> <udp-port>
 
 NetworkManager manages connection profiles. A connection-profile name is not necessarily the interface name.
 
-```bash
-systemctl status NetworkManager
-
-nmcli connection show
-nmcli device status
-nmcli connection show "<connection-name>"
-nmcli device show <interface>
-
-# Reapply supported profile changes
-nmcli device reapply <interface>
-```
+| Task | Command |
+|---|---|
+| Check NetworkManager service status | `systemctl status NetworkManager` |
+| List connection profiles | `nmcli connection show` |
+| Show device status | `nmcli device status` |
+| Inspect a connection profile | `nmcli connection show "<connection-name>"` |
+| Inspect a network device | `nmcli device show <interface>` |
+| Reapply supported profile changes | `nmcli device reapply <interface>` |
 
 ## Configure Static IPv4
 
@@ -190,27 +179,15 @@ IP_ADDRESS FQDN ALIAS
 
 ## Troubleshooting
 
-```bash
-# Interface and address state
-ip addr show dev <interface>
-ip link show dev <interface>
-
-# Active profile
-nmcli device status
-nmcli connection show --active
-
-# Routes
-ip route show
-ip route get <destination-ip>
-
-# DNS and name resolution
-nmcli -f IP4.DNS,IP4.DOMAIN device show <interface>
-getent hosts <hostname>
-
-# Listening ports and NetworkManager logs
-ss -tulpn
-journalctl -u NetworkManager -b --no-pager -n 100
-```
+| Check | Command |
+|---|---|
+| Interface addresses and link state | `ip addr show dev <interface>`; `ip link show dev <interface>` |
+| Device and active profile status | `nmcli device status`; `nmcli connection show --active` |
+| Routing table and path to destination | `ip route show`; `ip route get <destination-ip>` |
+| Interface DNS settings | `nmcli -f IP4.DNS,IP4.DOMAIN device show <interface>` |
+| Hostname resolution | `getent hosts <hostname>` |
+| Listening sockets | `ss -tulpn` |
+| Recent NetworkManager logs | `journalctl -u NetworkManager -b --no-pager -n 100` |
 
 ## Important Tips
 
@@ -224,13 +201,15 @@ journalctl -u NetworkManager -b --no-pager -n 100
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Configuring and managing networking](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_networking/)
-- [Red Hat Enterprise Linux 10: Configuring an Ethernet connection](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_networking/configuring-an-ethernet-connection)
-- `man ip`
-- `man ss`
-- `man nmcli`
-- `man hostnamectl`
-- `man resolv.conf`
-- `man nsswitch.conf`
-- `man hosts`
-- `man host`
+| Topic | Reference |
+|---|---|
+| Configuring and managing networking | [Red Hat Enterprise Linux 10: Configuring and managing networking](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_networking/) |
+| Configuring an Ethernet connection | [Red Hat Enterprise Linux 10: Configuring an Ethernet connection](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_networking/configuring-an-ethernet-connection) |
+| IP routing and link configuration | `man ip` |
+| Socket statistics | `man ss` |
+| NetworkManager CLI | `man nmcli` |
+| Hostname configuration | `man hostnamectl` |
+| Resolver configuration | `man resolv.conf` |
+| Name Service Switch | `man nsswitch.conf` |
+| Static host table | `man hosts` |
+| DNS lookup utility | `man host` |

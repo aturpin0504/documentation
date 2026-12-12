@@ -16,13 +16,7 @@ SELinux modes, contexts, users, roles, booleans, ports, and troubleshooting.
 
 ## SELinux Overview
 
-SELinux provides mandatory access control (MAC): policy denies access unless it permits a process domain to access an object type.
-
-```text
-httpd_t → httpd_sys_content_t
-```
-
-For example, Apache processes in `httpd_t` can read `httpd_sys_content_t` content when policy permits.
+SELinux provides mandatory access control (MAC): policy denies access unless it permits a process domain to access an object type (for example, `httpd_t` → `httpd_sys_content_t` allows Apache processes in `httpd_t` to read `httpd_sys_content_t` content).
 
 ```bash
 # Find and install semanage from approved repositories
@@ -47,11 +41,7 @@ setenforce 0
 setenforce 1
 ```
 
-Persistent mode:
-
-```text
-/etc/selinux/config
-```
+Set persistent mode in `/etc/selinux/config`:
 
 ```ini
 SELINUX=enforcing
@@ -62,19 +52,7 @@ SELINUX=enforcing
 
 ## Contexts
 
-Contexts use:
-
-```text
-user:role:type:level
-```
-
-Example:
-
-```text
-system_u:object_r:httpd_sys_content_t:s0
-```
-
-For routine administration, focus primarily on the **type**.
+Contexts use the format `user:role:type:level` (for example, `system_u:object_r:httpd_sys_content_t:s0`). For routine administration, focus primarily on the **type**.
 
 | Field | Purpose |
 |---|---|
@@ -94,11 +72,7 @@ matchpathcon /var/www/html/index.html
 
 ## SELinux Users and Roles
 
-An SELinux user is separate from a Linux or Active Directory (AD) identity.
-
-```text
-Linux or AD login → SELinux user → SELinux role → SELinux type
-```
+An SELinux user is separate from a Linux or Active Directory (AD) identity (`Linux or AD login → SELinux user → SELinux role → SELinux type`).
 
 | SELinux user | Typical role/type | Use |
 |---|---|---|
@@ -140,23 +114,7 @@ sysadm_u
 
 ### Why `unconfined_u` Cannot Use the Standard `sysadm_r` Sudo Transition
 
-Default RHEL mappings, including `wheel`, commonly use:
-
-```text
-unconfined_u:unconfined_r:unconfined_t
-```
-
-The standard policy does not normally authorize:
-
-```text
-unconfined_u:sysadm_r:sysadm_t
-```
-
-A sudoers rule requesting `TYPE=sysadm_t ROLE=sysadm_r` from an `unconfined_u` session can return:
-
-```text
-sudo: unconfined_u:sysadm_r:sysadm_t:<level> is not a valid context
-```
+Default RHEL mappings, including `wheel`, commonly use `unconfined_u:unconfined_r:unconfined_t`. The standard policy does not normally authorize `unconfined_u:sysadm_r:sysadm_t`, so a sudoers rule requesting `TYPE=sysadm_t ROLE=sysadm_r` from an `unconfined_u` session can return `sudo: unconfined_u:sysadm_r:sysadm_t:<level> is not a valid context`.
 
 Use `staff_u` for SELinux sudo transition or `sysadm_u` for direct SELinux administrator sessions.
 
@@ -323,13 +281,12 @@ semanage port -d -p tcp 2022
 
 Booleans enable or disable existing policy behavior without custom modules.
 
-```bash
-# List, filter, query, and persistently set SELinux booleans
-getsebool -a
-getsebool -a | grep httpd
-getsebool <boolean>
-setsebool -P <boolean> on
-```
+| Task | Command |
+|---|---|
+| List all booleans | `getsebool -a` |
+| Filter booleans by keyword | <code>getsebool -a &#124; grep &lt;pattern&gt;</code> |
+| Query a single boolean | `getsebool <boolean>` |
+| Persistently enable a boolean | `setsebool -P <boolean> on` |
 
 {: .warning }
 > Verify purpose and security impact before persistently changing a boolean with `-P`.
@@ -379,17 +336,15 @@ journalctl -t setroubleshoot -b
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Managing confined and unconfined users](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/managing-confined-and-unconfined-users)
-- [Red Hat Enterprise Linux 10: Changing SELinux states and modes](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/changing-selinux-states-and-modes)
-- [Red Hat Enterprise Linux 10: Configuring SELinux for nonstandard service configurations](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/configuring-selinux-for-applications-and-services-with-non-standard-configurations)
-- [Red Hat Knowledgebase: SELinux sudo role and type transitions](https://access.redhat.com/kb/6597661)
-- `man selinux`
-- `man semanage`
-- `man semanage-login`
-- `man semanage-user`
-- `man sudoers`
-- `man restorecon`
-- `man matchpathcon`
-- `man getsebool`
-- `man setsebool`
-- `man ausearch`
+| Topic | Reference |
+|---|---|
+| Managing confined and unconfined users | [Red Hat Enterprise Linux 10: Managing confined and unconfined users](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/managing-confined-and-unconfined-users) |
+| Changing SELinux states and modes | [Red Hat Enterprise Linux 10: Changing SELinux states and modes](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/changing-selinux-states-and-modes) |
+| SELinux for nonstandard service configurations | [Red Hat Enterprise Linux 10: Configuring SELinux for nonstandard service configurations](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/configuring-selinux-for-applications-and-services-with-non-standard-configurations) |
+| SELinux sudo role and type transitions | [Red Hat Knowledgebase: SELinux sudo role and type transitions](https://access.redhat.com/kb/6597661) |
+| SELinux overview | `man selinux` |
+| Policy management | `man semanage`; `man semanage-login`; `man semanage-user` |
+| Sudoers policy | `man sudoers` |
+| File contexts | `man restorecon`; `man matchpathcon` |
+| SELinux booleans | `man getsebool`; `man setsebool` |
+| Audit log search | `man ausearch` |

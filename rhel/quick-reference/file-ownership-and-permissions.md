@@ -16,19 +16,16 @@ File ownership, standard and special permissions, access control lists (ACLs), `
 
 ## File Ownership
 
-```bash
-# Inspect ownership and permissions
-ls -l
-ls -ld /directory
-
-# Change user, group, or both
-chown user file
-chown -R user /dir
-chown user:group file
-chown :group file
-chown -R :group /dir
-chown -R user:group /dir
-```
+| Task | Command |
+|---|---|
+| Inspect file ownership and permissions | `ls -l <file>` |
+| Inspect a directory's own ownership and permissions | `ls -ld <directory>` |
+| Change user owner | `chown <user> <file>` |
+| Change user owner recursively | `chown -R <user> <directory>` |
+| Change user and group owner | `chown <user>:<group> <file>` |
+| Change group owner only | `chown :<group> <file>` |
+| Change group owner recursively | `chown -R :<group> <directory>` |
+| Change user and group owner recursively | `chown -R <user>:<group> <directory>` |
 
 > Use `user:group` for ownership changes. GNU `chown` can accept a period separator in some cases, but `:` is clearer and unambiguous.
 
@@ -159,23 +156,27 @@ ACLs provide named-user and named-group permissions without changing file owners
 
 **Access ACLs** apply to existing files or directories. **Default ACLs** apply only to directories and are inherited as access ACLs by new files and subdirectories.
 
-```bash
-# View ACLs and effective permissions
-getfacl file
+| Task | Command |
+|---|---|
+| View ACLs and effective permissions | `getfacl <path>` |
+| Grant or update named-user ACL | `setfacl -m u:<username>:<perms> <path>` |
+| Grant or update named-group ACL | `setfacl -m g:<groupname>:<perms> <path>` |
+| Set ACL mask | `setfacl -m m::<perms> <path>` |
+| Set `others` ACL entry | `setfacl -m o::<perms> <path>` |
+| Set default (inherited) group ACL on directory | `setfacl -m d:g:<groupname>:<perms> <directory>` |
+| Set full default ACLs on directory | `setfacl -d -m u::<perms>,g::<perms>,o::<perms> <directory>` |
+| Remove a specific ACL entry | `setfacl -x u:<username> <path>` |
+| Remove default ACLs from a directory | `setfacl -k <directory>` |
+| Remove all extended ACLs | `setfacl -b <path>` |
 
-# Access ACLs
+Examples:
+
+```bash
+# View ACLs and set access/default ACLs
+getfacl file
 setfacl -m u:username:rwx file
 setfacl -m g:groupname:rx /dir
-setfacl -m m::rw- file
-setfacl -m o::--- file
-
-# Default ACLs
 setfacl -m d:g:sales:rwx /dir
-setfacl -d -m u::rwx,g::rwx,o::--- /dir
-
-# Remove ACL entries
-setfacl -x u:username file
-setfacl -k /dir
 setfacl -b file
 ```
 
@@ -239,12 +240,15 @@ Ordinary files usually request mode `666`, so they do not automatically gain exe
 | `077` | `600` | `700` |
 | `002` | `664` | `775` |
 
-```bash
-# View current umask (numeric and symbolic)
-umask
-umask -S
+| Task | Command |
+|---|---|
+| View current `umask` (numeric) | `umask` |
+| View current `umask` (symbolic) | `umask -S` |
+| Set session `umask` | `umask <mode>` |
 
-# Set session umask
+Examples:
+
+```bash
 umask 022
 umask 027
 umask 077
@@ -271,21 +275,12 @@ Filesystem attributes are separate from POSIX ACLs and SELinux labels; support d
 | Append-only | `a` | Existing data cannot change; data can only be appended. |
 | No atime update | `A` | Disables access-time updates. |
 
-```bash
-# View attributes
-lsattr file
-
-# Set or clear immutable attribute
-chattr +i file
-chattr -i file
-
-# Set or clear append-only attribute
-chattr +a file
-chattr -a file
-
-# Disable atime updates
-chattr +A file
-```
+| Task | Command |
+|---|---|
+| View filesystem attributes | `lsattr <file>` |
+| Set / clear immutable attribute | `chattr +i <file>` / `chattr -i <file>` |
+| Set / clear append-only attribute | `chattr +a <file>` / `chattr -a <file>` |
+| Disable atime updates | `chattr +A <file>` |
 
 {: .warning }
 > Immutable and append-only attributes can prevent maintenance, package updates, log rotation, configuration changes, and deletion. Document the reason and remove them only through the approved administrative process.
@@ -368,17 +363,19 @@ getfacl /data/project
 
 ## References
 
-- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
-- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
-- [Red Hat Enterprise Linux 10: Integrating RHEL systems directly with Windows Active Directory](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/)
-- `man chmod`
-- `man chown`
-- `man getfacl`
-- `man setfacl`
-- `man acl`
-- `man umask`
-- `man lsattr`
-- `man chattr`
-- `man find`
-- `man getent`
-- `man restorecon`
+| Topic | Reference |
+|---|---|
+| RHEL 8 documentation | [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/) |
+| RHEL 9 documentation | [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/) |
+| Integrating RHEL 10 with AD | [Red Hat Enterprise Linux 10: Integrating RHEL systems directly with Windows Active Directory](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/) |
+| Change file mode bits | `man chmod` |
+| Change file owner and group | `man chown` |
+| Get file ACLs | `man getfacl` |
+| Set file ACLs | `man setfacl` |
+| Access Control Lists | `man acl` |
+| File mode creation mask | `man umask` |
+| List file attributes | `man lsattr` |
+| Change file attributes | `man chattr` |
+| Search files | `man find` |
+| Name Service Switch lookup | `man getent` |
+| Restore SELinux contexts | `man restorecon` |

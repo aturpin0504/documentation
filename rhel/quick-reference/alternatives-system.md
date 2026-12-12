@@ -16,36 +16,27 @@ Manage interchangeable command implementations, RHEL OpenJDK selection, Elastics
 
 ## Overview
 
-`alternatives` manages a generic command name through centrally managed symbolic links.
-
-```text
-/usr/bin/<command> → /etc/alternatives/<command> → selected implementation
-```
-
-Use it when multiple implementations provide the same generic command, such as `java`, `vi`, or a locally managed application command.
+`alternatives` manages a generic command name through centrally managed symbolic links (`/usr/bin/<command>` → `/etc/alternatives/<command>` → selected implementation). Use it when multiple implementations provide the same generic command, such as `java`, `vi`, or a locally managed application command.
 
 > **Note:** Do not manually replace alternatives-managed links. Use `alternatives` or the owning RPM package.
 
 ## Inspect and Select Alternatives
 
+| Task | Command |
+|---|---|
+| List registered alternatives | `alternatives --list` |
+| Display links, targets, priority, and mode | `alternatives --display <name>` |
+| Interactively select an implementation | `alternatives --config <name>` |
+| Select an implementation noninteractively | `alternatives --set <name> <target-path>` |
+| Return a group to automatic selection | `alternatives --auto <name>` |
+| Confirm resolved command path | `command -v <name>` |
+| Resolve the final symlink target | `readlink -f "$(command -v <name>)"` |
+
+Examples:
+
 ```bash
-# List registered alternatives
-alternatives --list
-
-# Display one group's links, targets, priority, and selection mode
 alternatives --display java
-
-# Interactively select an implementation
 alternatives --config java
-
-# Select a specific implementation noninteractively
-alternatives --set java <target-path>
-
-# Return a group to automatic priority-based selection
-alternatives --auto java
-
-# Confirm the resolved command path
-command -v java
 readlink -f "$(command -v java)"
 ```
 
@@ -175,12 +166,7 @@ test -x "${JAVA_HOME}/bin/java" && \
 "${JAVA_HOME}/bin/java" -version
 ```
 
-Stable major-version paths commonly include:
-
-```text
-/usr/lib/jvm/java-17-openjdk
-/usr/lib/jvm/java-21-openjdk
-```
+Stable major-version paths commonly include `/usr/lib/jvm/java-17-openjdk` and `/usr/lib/jvm/java-21-openjdk`.
 
 > **Recommendation:** When an application requires a specific Java major version, configure its application-specific Java path instead of relying on the global `/usr/bin/java` alternative.
 
@@ -212,15 +198,7 @@ test -x /usr/lib/jvm/java-21-openjdk/bin/java && \
 
 ### Configure `ES_JAVA_HOME`
 
-For an Elasticsearch RPM installation, configure:
-
-```text
-/etc/sysconfig/elasticsearch
-```
-
-```bash
-vi /etc/sysconfig/elasticsearch
-```
+For an Elasticsearch RPM installation, edit `/etc/sysconfig/elasticsearch` (for example, with `vi /etc/sysconfig/elasticsearch`).
 
 Example Java 17 configuration:
 
@@ -246,14 +224,12 @@ systemctl status elasticsearch --no-pager
 journalctl -u elasticsearch -b --no-pager -n 100
 ```
 
-> **Elasticsearch guidance:**
->
-> - Leave `ES_JAVA_HOME` unset to use the bundled JDK when no requirement exists to use the RHEL JDK.
-> - Use a supported, approved Java LTS release when overriding the bundled JDK.
-> - Use stable major-version paths, not fully versioned RPM directories.
-> - Restart Elasticsearch after JDK updates; a running JVM does not adopt an updated JDK.
-> - Use approved rolling maintenance for multi-node clusters; do not restart all nodes simultaneously.
-> - Confirm Elasticsearch release, plugins, and application compatibility before changing Java versions.
+- Leave `ES_JAVA_HOME` unset to use the bundled JDK when no requirement exists to use the RHEL JDK.
+- Use a supported, approved Java LTS release when overriding the bundled JDK.
+- Use stable major-version paths, not fully versioned RPM directories.
+- Restart Elasticsearch after JDK updates; a running JVM does not adopt an updated JDK.
+- Use approved rolling maintenance for multi-node clusters; do not restart all nodes simultaneously.
+- Confirm Elasticsearch release, plugins, and application compatibility before changing Java versions.
 
 ## Kibana
 
@@ -278,29 +254,17 @@ rpm -q elasticsearch
 
 ## Troubleshooting
 
-```bash
-# Alternatives and active Java
-alternatives --get-selections
-alternatives --display java
-alternatives --config java
-
-command -v java
-readlink -f "$(command -v java)"
-java -version
-
-# Available Java homes
-ls -ld /usr/lib/jvm/java-*-openjdk*
-find /usr/lib/jvm -maxdepth 3 -type f -name java -print
-
-# Elasticsearch configuration and logs
-grep -E '^[[:space:]]*ES_JAVA_HOME=' /etc/sysconfig/elasticsearch
-systemctl status elasticsearch --no-pager
-journalctl -u elasticsearch -b --no-pager -n 100
-
-# Kibana service and logs
-systemctl status kibana --no-pager
-journalctl -u kibana -b --no-pager -n 100
-```
+| Check | Command |
+|---|---|
+| List all alternative selections | `alternatives --get-selections` |
+| Inspect Java alternatives | `alternatives --display java` |
+| Interactively switch Java | `alternatives --config java` |
+| Verify active `java` path and version | `readlink -f "$(command -v java)"` and `java -version` |
+| List available Java homes | `ls -ld /usr/lib/jvm/java-*-openjdk*` |
+| Find `java` binaries under `/usr/lib/jvm` | `find /usr/lib/jvm -maxdepth 3 -type f -name java -print` |
+| Check Elasticsearch `ES_JAVA_HOME` | `grep -E '^[[:space:]]*ES_JAVA_HOME=' /etc/sysconfig/elasticsearch` |
+| Check Elasticsearch status and logs | `systemctl status elasticsearch --no-pager` and `journalctl -u elasticsearch -b --no-pager -n 100` |
+| Check Kibana status and logs | `systemctl status kibana --no-pager` and `journalctl -u kibana -b --no-pager -n 100` |
 
 ## Important Tips
 
@@ -315,13 +279,15 @@ journalctl -u kibana -b --no-pager -n 100
 
 ## References
 
-- [Red Hat: Introduction to the alternatives command in Linux](https://www.redhat.com/en/blog/alternatives-command)
-- [Red Hat build of OpenJDK 17: Configuring OpenJDK on RHEL](https://docs.redhat.com/en/documentation/red_hat_build_of_openjdk/17/html-single/configuring_red_hat_build_of_openjdk_17_on_rhel/index)
-- [Red Hat build of OpenJDK 17: Installing OpenJDK on RHEL](https://docs.redhat.com/en/documentation/red_hat_build_of_openjdk/17/html/installing_and_using_red_hat_build_of_openjdk_17_on_rhel/installing-openjdk-on-rhel_openjdk)
-- [Elastic: Install Elasticsearch](https://www.elastic.co/guide/en/elasticsearch/current/install-elasticsearch.html)
-- [Elastic: Configure Elasticsearch](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/configure-elasticsearch)
-- [Elastic: Install Kibana](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-kibana)
-- `man alternatives`
-- `man java`
-- `man systemctl`
-- `man journalctl`
+| Topic | Reference |
+|---|---|
+| Alternatives overview | [Red Hat: Introduction to the alternatives command in Linux](https://www.redhat.com/en/blog/alternatives-command) |
+| Configuring OpenJDK 17 on RHEL | [Red Hat build of OpenJDK 17: Configuring OpenJDK on RHEL](https://docs.redhat.com/en/documentation/red_hat_build_of_openjdk/17/html-single/configuring_red_hat_build_of_openjdk_17_on_rhel/index) |
+| Installing OpenJDK 17 on RHEL | [Red Hat build of OpenJDK 17: Installing OpenJDK on RHEL](https://docs.redhat.com/en/documentation/red_hat_build_of_openjdk/17/html/installing_and_using_red_hat_build_of_openjdk_17_on_rhel/installing-openjdk-on-rhel_openjdk) |
+| Installing Elasticsearch | [Elastic: Install Elasticsearch](https://www.elastic.co/guide/en/elasticsearch/current/install-elasticsearch.html) |
+| Configuring Elasticsearch | [Elastic: Configure Elasticsearch](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/configure-elasticsearch) |
+| Installing Kibana | [Elastic: Install Kibana](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-kibana) |
+| `alternatives` command | `man alternatives` |
+| `java` command | `man java` |
+| Systemd control | `man systemctl` |
+| Journal logs | `man journalctl` |

@@ -27,26 +27,12 @@ A **unit** is a `systemd`-managed resource. Unit files define how `systemd` mana
 
 ## Service State
 
-```bash
-# Start, stop, restart, or reload
-systemctl start <unit>
-systemctl stop <unit>
-systemctl restart <unit>
-systemctl reload <unit>
-
-# Enable or disable at boot
-systemctl enable <unit>
-systemctl enable --now <unit>
-systemctl disable <unit>
-
-# Prevent or allow startup
-systemctl mask <unit>
-systemctl unmask <unit>
-
-# Check runtime and boot-time state
-systemctl is-active <unit>
-systemctl is-enabled <unit>
-```
+| Task | Command |
+|---|---|
+| Start / stop / restart / reload a unit | `systemctl start <unit>`; `systemctl stop <unit>`; `systemctl restart <unit>`; `systemctl reload <unit>` |
+| Enable / enable & start / disable at boot | `systemctl enable <unit>`; `systemctl enable --now <unit>`; `systemctl disable <unit>` |
+| Mask / unmask a unit | `systemctl mask <unit>`; `systemctl unmask <unit>` |
+| Check runtime / boot-time state | `systemctl is-active <unit>`; `systemctl is-enabled <unit>` |
 
 > `active` and `inactive` describe current runtime state. `enabled` and `disabled` describe boot-time configuration.
 >
@@ -63,25 +49,16 @@ systemctl is-enabled <unit>
 
 ## Inspect Units and Logs
 
-```bash
-# Status and unit lists
-systemctl status <unit>
-systemctl status -l <unit>
-systemctl list-units
-systemctl list-units --type=service --all
-systemctl list-unit-files --type=service
-systemctl --failed
-
-# Unit configuration, properties, and dependencies
-systemctl cat <unit>
-systemctl show <unit>
-systemctl show -p MainPID --value <unit>
-systemctl list-dependencies <unit>
-
-# Current-boot logs and live log output
-journalctl -u <unit> -b
-journalctl -u <unit> -f
-```
+| Task | Command |
+|---|---|
+| Check unit status (full lines) | `systemctl status <unit>`; `systemctl status -l <unit>` |
+| List active / all service units | `systemctl list-units`; `systemctl list-units --type=service --all` |
+| List installed service unit files | `systemctl list-unit-files --type=service` |
+| List failed units | `systemctl --failed` |
+| View unit file and drop-in overrides | `systemctl cat <unit>` |
+| View effective properties / MainPID | `systemctl show <unit>`; `systemctl show -p MainPID --value <unit>` |
+| List unit dependencies | `systemctl list-dependencies <unit>` |
+| View current-boot / live unit logs | `journalctl -u <unit> -b`; `journalctl -u <unit> -f` |
 
 | Command | Use |
 |---|---|
@@ -171,21 +148,13 @@ systemctl list-dependencies multi-user.target
 
 ## Troubleshooting
 
-```bash
-# Inspect state, logs, failed units, and configuration
-systemctl status <unit>
-journalctl -u <unit> -b --no-pager -n 100
-systemctl --failed
-systemctl cat <unit>
-systemctl show <unit>
-
-# Reload manually changed files and retry
-systemctl daemon-reload
-systemctl restart <unit>
-
-# Clear failure state after resolving the cause
-systemctl reset-failed <unit>
-```
+| Check | Command |
+|---|---|
+| Unit status and current-boot logs | `systemctl status <unit>`; `journalctl -u <unit> -b --no-pager -n 100` |
+| List failed units | `systemctl --failed` |
+| Inspect unit file and effective properties | `systemctl cat <unit>`; `systemctl show <unit>` |
+| Reload modified unit files and restart | `systemctl daemon-reload`; `systemctl restart <unit>` |
+| Clear failed state after fixing cause | `systemctl reset-failed <unit>` |
 
 ## Important Tips
 
@@ -200,10 +169,10 @@ systemctl reset-failed <unit>
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Using systemd unit files](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_systemd_unit_files_to_customize_and_optimize_your_system/)
-- `man systemctl`
-- `man systemd.unit`
-- `man systemd.service`
-- `man systemd.target`
-- `man systemd.timer`
-- `man journalctl`
+| Topic | Reference |
+|---|---|
+| Using systemd unit files | [Red Hat Enterprise Linux 10: Using systemd unit files](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_systemd_unit_files_to_customize_and_optimize_your_system/) |
+| Systemd control | `man systemctl` |
+| Unit & service syntax | `man systemd.unit`; `man systemd.service` |
+| Targets & timers | `man systemd.target`; `man systemd.timer` |
+| Journal logs | `man journalctl` |

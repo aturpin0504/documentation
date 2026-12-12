@@ -275,23 +275,16 @@ Enter from Normal mode with `:`.
 
 ## References
 
-- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
-- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
-- [Red Hat Enterprise Linux 10 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/)
-- [GNU Coreutils manual](https://www.gnu.org/software/coreutils/manual/)
-- [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html)
-- [GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/)
-- `man less`
-- `man cat`
-- `man head`
-- `man tail`
-- `man wc`
-- `man cut`
-- `man sort`
-- `man uniq`
-- `man grep`
-- `man sed`
-- `man awk`
-- `man vi`
-- `man vim`
-- `man journalctl`
+| Topic | Reference |
+|---|---|
+| RHEL 8 documentation | [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/) |
+| RHEL 9 documentation | [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/) |
+| RHEL 10 documentation | [Red Hat Enterprise Linux 10 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/) |
+| GNU Coreutils | [GNU Coreutils manual](https://www.gnu.org/software/coreutils/manual/) |
+| GNU `sed` | [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html) |
+| GNU `awk` | [GNU Awk User's Guide](https://www.gnu.org/software/gawk/manual/) |
+| Pagers & viewing | `man less`; `man cat`; `man head`; `man tail` |
+| Counting, cutting, sorting | `man wc`; `man cut`; `man sort`; `man uniq` |
+| Searching & stream editing | `man grep`; `man sed`; `man awk` |
+| Text editors | `man vi`; `man vim` |
+| Journal logs | `man journalctl` |

@@ -126,9 +126,11 @@ CA02                      Contoso Issuing CA                 12/6/2026 12:00:00 
 
 ## References
 
-- `Get-Help about_ActiveDirectory`
-- `Get-Help about_ADSI`
-- `Get-Help about_Comparison_Operators`
-- `Get-Help Sort-Object`
-- `Get-Help Format-Table`
-- `certutil -?`
+| Topic | Command |
+|---|---|
+| Active Directory module overview | `Get-Help about_ActiveDirectory` |
+| Active Directory Service Interfaces (ADSI) | `Get-Help about_ADSI` |
+| Comparison operators | `Get-Help about_Comparison_Operators` |
+| Sorting objects | `Get-Help Sort-Object` |
+| Formatting table output | `Get-Help Format-Table` |
+| Certificate Services utility | `certutil -?` |

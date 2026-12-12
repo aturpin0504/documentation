@@ -43,11 +43,7 @@ It supports:
 | Files in `fapolicyd.trust` or `trust.d/` | Locally trusted. |
 | Rule without `trust=` | Allowed or denied by the rule regardless of trust state. |
 
-Use trust files for stable custom content; use narrow rules for frequently changing or intentionally untrusted content.
-
-```bash
-fapolicyd-cli --update
-```
+Use trust files for stable custom content and narrow rules for frequently changing or intentionally untrusted content. Run `fapolicyd-cli --update` after modifying local trust files.
 
 ## Configuration Locations and Rule Order
 
@@ -59,15 +55,7 @@ fapolicyd-cli --update
 | `/etc/fapolicyd/rules.d/` | Source allow/deny rules. |
 | `/etc/fapolicyd/compiled.rules` | Generated active rules; do not edit directly. |
 
-`fagenrules` processes `rules.d/` files in numeric filename order. `fapolicyd` evaluates compiled rules top-to-bottom using **first-match-wins**.
-
-> A specific allow rule must appear before the broader deny rule it overrides.
-
-```bash
-# Display active rules and inspect compiled rule order
-fapolicyd-cli --list
-nl -ba /etc/fapolicyd/compiled.rules
-```
+`fagenrules` processes `rules.d/` files in numeric filename order. `fapolicyd` evaluates compiled rules top-to-bottom using **first-match-wins**, so a specific allow rule must appear before the broader deny rule it overrides. Use `fapolicyd-cli --list` to display active rules and `nl -ba /etc/fapolicyd/compiled.rules` to inspect compiled rule order.
 
 Typical rule files vary by RHEL version and local policy; inspect the actual host.
 
@@ -89,9 +77,7 @@ Typical rule files vary by RHEL version and local policy; inspect the actual hos
 
 ## Rule Syntax
 
-```text
-decision permission subject : object
-```
+Rules follow the syntax `decision permission subject : object`:
 
 | Component | Meaning |
 |---|---|
@@ -155,11 +141,7 @@ allow perm=execute all : sha256hash=<approved-sha256-hash>
 
 ## Create and Apply Rules
 
-Use numeric names that place local allow rules before applicable deny rules.
-
-```bash
-vi /etc/fapolicyd/rules.d/71-myapp.rules
-```
+Use numeric names that place local allow rules before applicable deny rules, such as `/etc/fapolicyd/rules.d/71-myapp.rules`:
 
 ```text
 allow perm=execute exe=/usr/bin/bash trust=1 : path=/opt/myapp/bin/task.sh trust=0
@@ -345,11 +327,13 @@ systemctl status fapolicyd
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Restricting application execution with fapolicyd](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/automating_system_administration_by_using_rhel_system_roles/restricting-the-execution-of-applications-by-using-the-fapolicyd-rhel-system-role)
-- [Red Hat Enterprise Linux 9: Blocking and allowing applications with fapolicyd](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_blocking-and-allowing-applications-using-fapolicyd_security-hardening)
-- `man fapolicyd`
-- `man fapolicyd.conf`
-- `man fapolicyd-cli`
-- `man fapolicyd.rules`
-- `man fapolicyd.trust`
-- `man fagenrules`
+| Topic | Reference |
+|---|---|
+| Restricting execution with `fapolicyd` (RHEL 10) | [Red Hat Enterprise Linux 10: Restricting application execution with fapolicyd](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/automating_system_administration_by_using_rhel_system_roles/restricting-the-execution-of-applications-by-using-the-fapolicyd-rhel-system-role) |
+| Blocking and allowing applications (RHEL 9) | [Red Hat Enterprise Linux 9: Blocking and allowing applications with fapolicyd](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/assembly_blocking-and-allowing-applications-using-fapolicyd_security-hardening) |
+| File access policy daemon | `man fapolicyd` |
+| Daemon configuration | `man fapolicyd.conf` |
+| Policy management CLI | `man fapolicyd-cli` |
+| Rule syntax | `man fapolicyd.rules` |
+| Trust file syntax | `man fapolicyd.trust` |
+| Rule compiler | `man fagenrules` |

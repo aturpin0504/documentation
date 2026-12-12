@@ -63,11 +63,7 @@ ServerRoot "/etc/httpd"
 ErrorLog logs/error_log
 ```
 
-Prefer absolute paths for locally managed logs, certificates, keys, and content.
-
-```bash
-grep -E '^[[:space:]]*ServerRoot' /etc/httpd/conf/httpd.conf
-```
+Prefer absolute paths for locally managed logs, certificates, keys, and content. Verify `ServerRoot` with `grep -E '^[[:space:]]*ServerRoot' /etc/httpd/conf/httpd.conf`.
 
 ## Configuration Blocks and Directory Access
 
@@ -118,13 +114,7 @@ grep -E '^[[:space:]]*ServerRoot' /etc/httpd/conf/httpd.conf
 
 ### `.htaccess` and `AllowOverride`
 
-Use centrally managed configuration by default:
-
-```apache
-AllowOverride None
-```
-
-This keeps configuration in `/etc/httpd/conf.d/` and avoids Apache searching directories for `.htaccess` files. Enable overrides only for approved application or delegated-administration requirements.
+Use centrally managed configuration by default (`AllowOverride None`), which keeps configuration in `/etc/httpd/conf.d/` and avoids Apache searching directories for `.htaccess` files. Enable overrides only for approved application or delegated-administration requirements.
 
 | Requirement | Setting |
 |---|---|
@@ -162,9 +152,7 @@ This keeps configuration in `/etc/httpd/conf.d/` and avoids Apache searching dir
 
 ## HTTP Virtual Hosts
 
-```bash
-vi /etc/httpd/conf.d/site1.conf
-```
+Create a virtual-host configuration file such as `/etc/httpd/conf.d/site1.conf`:
 
 ```apache
 <VirtualHost *:80>
@@ -282,11 +270,7 @@ ss -ltnp '( sport = :3131 )'
 
 ## TLS and HTTPS
 
-Use `mod_ssl` and the active system cryptographic policy.
-
-```bash
-vi /etc/httpd/conf.d/site1-ssl.conf
-```
+Use `mod_ssl` and the active system cryptographic policy in a TLS virtual-host file such as `/etc/httpd/conf.d/site1-ssl.conf`:
 
 ```apache
 <VirtualHost *:443>
@@ -504,29 +488,21 @@ update-crypto-policies --show
 
 ## Verify and Troubleshoot
 
+| Check | Command |
+|---|---|
+| Test configuration syntax | `httpd -t` |
+| List parsed virtual hosts | `httpd -S` |
+| List loaded modules | `httpd -M` |
+| Check `httpd` service status | `systemctl status httpd` |
+| View current-boot `httpd` logs | `journalctl -u httpd -b --no-pager -n 100` |
+| List `httpd` processes | `pgrep -a httpd` |
+| Check port 80 / 443 listeners | `ss -ltnp '( sport = :80 )'`; `ss -ltnp '( sport = :443 )'` |
+| Check content SELinux labels | `ls -ldZ /var/www/site1`; `ls -lZ /var/www/site1/index.html` |
+| Test local HTTP response | `curl -I http://localhost` |
+
+Inspect a certificate file and test the active TLS listener:
+
 ```bash
-# Syntax, virtual hosts, and modules
-httpd -t
-httpd -S
-httpd -M
-
-# Service and logs
-systemctl status httpd
-journalctl -u httpd -b --no-pager -n 100
-
-# Processes and listeners
-pgrep -a httpd
-ss -ltnp '( sport = :80 )'
-ss -ltnp '( sport = :443 )'
-
-# Content labels and modes
-ls -ldZ /var/www/site1
-ls -lZ /var/www/site1/index.html
-
-# Local HTTP
-curl -I http://localhost
-
-# Certificate file and active listener chain
 openssl x509 \
   -in /etc/pki/tls/certs/site1.crt \
   -noout \
@@ -553,13 +529,13 @@ openssl s_client \
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Configuring the Apache HTTP web server](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/deploying_web_servers_and_reverse_proxies/setting-up-the-apache-http-web-server)
-- [Red Hat Enterprise Linux 10: Configuring SELinux for nonstandard service configurations](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/configuring-selinux-for-applications-and-services-with-non-standard-configurations)
-- [Apache HTTP Server 2.4: Configuration Sections](https://httpd.apache.org/docs/2.4/sections.html)
-- `man httpd`
-- `man httpd.conf`
-- `man mod_ssl`
-- `man semanage-fcontext`
-- `man restorecon`
-- `man firewall-cmd`
-- `man openssl-s_client`
+| Topic | Reference |
+|---|---|
+| Configuring Apache HTTP Server | [Red Hat Enterprise Linux 10: Configuring the Apache HTTP web server](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/deploying_web_servers_and_reverse_proxies/setting-up-the-apache-http-web-server) |
+| SELinux for nonstandard services | [Red Hat Enterprise Linux 10: Configuring SELinux for nonstandard service configurations](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/configuring-selinux-for-applications-and-services-with-non-standard-configurations) |
+| Apache Configuration Sections | [Apache HTTP Server 2.4: Configuration Sections](https://httpd.apache.org/docs/2.4/sections.html) |
+| Apache daemon & config | `man httpd`; `man httpd.conf` |
+| SSL/TLS module | `man mod_ssl` |
+| SELinux file contexts | `man semanage-fcontext`; `man restorecon` |
+| Firewall CLI | `man firewall-cmd` |
+| OpenSSL TLS client | `man openssl-s_client` |

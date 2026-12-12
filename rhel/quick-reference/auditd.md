@@ -34,18 +34,15 @@ Audit records can include Audit UID (`auid`), current IDs, command, result, path
 
 Use `service` for `auditd` actions so the invoking Audit UID is recorded correctly.
 
-```bash
-# Service status, log rotation, and lifecycle actions
-service auditd status
-service auditd rotate
-service auditd resume
-service auditd reload
-service auditd restart
-
-# Boot enablement and systemd status
-systemctl enable auditd
-systemctl status auditd
-```
+| Task | Command |
+|---|---|
+| Check `auditd` status | `service auditd status` |
+| Rotate audit logs | `service auditd rotate` |
+| Resume audit logging | `service auditd resume` |
+| Reload `auditd` configuration | `service auditd reload` |
+| Restart `auditd` | `service auditd restart` |
+| Enable `auditd` at boot | `systemctl enable auditd` |
+| Check systemd unit status | `systemctl status auditd` |
 
 {: .warning }
 > Restarting `auditd` can affect audit collection. Use `service auditd restart` only during approved troubleshooting or maintenance.
@@ -59,13 +56,12 @@ systemctl status auditd
 | `/etc/audit/audit.rules` | Compiled rules loaded at startup; do not edit directly when using `augenrules`. |
 | `/var/log/audit/audit.log` | Default audit log. |
 
-```bash
-# Daemon status, active rules, service state, and log disk usage
-auditctl -s
-auditctl -l
-service auditd status
-du -sh /var/log/audit
-```
+| Task | Command |
+|---|---|
+| Check daemon status | `auditctl -s` |
+| List active kernel rules | `auditctl -l` |
+| Check service state | `service auditd status` |
+| Check audit log disk usage | `du -sh /var/log/audit` |
 
 | `auditctl -s` field | Meaning |
 |---|---|
@@ -83,11 +79,7 @@ du -sh /var/log/audit
 | `-e 1` | Enable auditing with mutable runtime rules. |
 | `-e 2` | Enable auditing and lock rules until reboot. |
 
-An immutable persistent policy ends with:
-
-```text
--e 2
-```
+An immutable persistent policy ends with `-e 2`.
 
 {: .important }
 > With `-e 2`, the kernel rejects runtime rule changes, including `auditctl` and `augenrules --load`.
@@ -150,11 +142,7 @@ Use one documented source-management model per host.
 
 ### Unified Model
 
-Use one source file when one team or baseline owns the complete policy:
-
-```text
-/etc/audit/rules.d/audit.rules
-```
+Use one source file (`/etc/audit/rules.d/audit.rules`) when one team or baseline owns the complete policy.
 
 Requirements:
 
@@ -268,12 +256,14 @@ ausearch -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts recent -i
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Auditing the system](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/auditing-the-system)
-- [Red Hat Enterprise Linux 10: Troubleshooting SELinux audit events](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/troubleshooting-problems-related-to-selinux)
-- `man auditd`
-- `man auditd.conf`
-- `man auditctl`
-- `man audit.rules`
-- `man augenrules`
-- `man ausearch`
-- `man aureport`
+| Topic | Reference |
+|---|---|
+| Auditing the system (RHEL 10) | [Red Hat Enterprise Linux 10: Auditing the system](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/auditing-the-system) |
+| Troubleshooting SELinux audit events | [Red Hat Enterprise Linux 10: Troubleshooting SELinux audit events](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/troubleshooting-problems-related-to-selinux) |
+| Audit daemon | `man auditd` |
+| Audit daemon configuration | `man auditd.conf` |
+| Audit control utility | `man auditctl` |
+| Audit rules syntax | `man audit.rules` |
+| Audit rules compiler | `man augenrules` |
+| Audit log search | `man ausearch` |
+| Audit summary reports | `man aureport` |

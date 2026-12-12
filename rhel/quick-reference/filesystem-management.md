@@ -40,28 +40,22 @@ File-system hierarchy, storage inspection, mounting, navigation, permissions, SE
 
 Use `df` for file-system capacity and free space; use `du` to locate space-consuming files or directories.
 
+| Task | Command |
+|---|---|
+| Show mounted file-system usage | `df -h` |
+| Show usage and file-system types | `df -Th` |
+| Show directory total size | `du -sh <directory>` |
+| Stay on the current file system | `du -xsh <directory>` |
+| Size immediate subdirectories | `du -sh -- */` |
+| Sort first-level subdirectories by size | <code>du -xsh /var/* &#124; sort -h</code> |
+| Find ten largest files and directories | <code>du -xah /var &#124; sort -h &#124; tail -n 10</code> |
+
+Examples:
+
 ```bash
-# Mounted file-system usage
-df -h
-
-# Usage and file-system types
-df -Th
-
-# Current or specified directory size
 du -sh .
 du -sh /var/log
-
-# Immediate subdirectories of the current directory
-du -sh -- */
-
-# First-level /var directories, smallest to largest
 du -xsh /var/* | sort -h
-
-# Ten largest files and directories under /var
-du -xah /var | sort -h | tail -n 10
-
-# Remain on the current file system
-du -xsh /var
 ```
 
 {: .important }
@@ -411,22 +405,24 @@ Quote wildcard patterns such as `"*.log"` to prevent shell expansion before `fin
 
 ## References
 
-- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
-- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
-- [Red Hat Enterprise Linux 10: Managing file systems](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_file_systems/)
-- [Red Hat Enterprise Linux 10: Using SELinux](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/)
-- [DISA STIGs and SRGs](https://public.cyber.mil/stigs/)
-- `man df`
-- `man du`
-- `man findmnt`
-- `man fstab`
-- `man mount`
-- `man umount`
-- `man lsblk`
-- `man find`
-- `man cp`
-- `man mv`
-- `man restorecon`
-- `man tar`
-- `man gzip`
-- `man xz`
+| Topic | Reference |
+|---|---|
+| RHEL 8 documentation | [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/) |
+| RHEL 9 documentation | [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/) |
+| Managing file systems (RHEL 10) | [Red Hat Enterprise Linux 10: Managing file systems](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_file_systems/) |
+| Using SELinux (RHEL 10) | [Red Hat Enterprise Linux 10: Using SELinux](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_selinux/) |
+| Security baselines | [DISA STIGs and SRGs](https://public.cyber.mil/stigs/) |
+| File system disk space | `man df` |
+| Directory space usage | `man du` |
+| Find mounted filesystems | `man findmnt` |
+| Static filesystem table | `man fstab` |
+| Mount filesystems | `man mount` |
+| Unmount filesystems | `man umount` |
+| List block devices | `man lsblk` |
+| Search files | `man find` |
+| Copy files | `man cp` |
+| Move files | `man mv` |
+| Restore SELinux contexts | `man restorecon` |
+| Tape archiver | `man tar` |
+| Gzip compression | `man gzip` |
+| XZ compression | `man xz` |

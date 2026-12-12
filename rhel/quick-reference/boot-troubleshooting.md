@@ -28,20 +28,15 @@ GRUB, kernel, `initramfs`, systemd targets, and common recovery procedures.
 
 ## Boot Diagnostics
 
-```bash
-# Current-boot logs, errors, and kernel messages
-journalctl -b
-journalctl -b -p err
-journalctl -k -b
-
-# Failed units and default boot target
-systemctl --failed
-systemctl get-default
-
-# Boot entries and default kernel
-grubby --info=ALL
-grubby --default-kernel
-```
+| Task | Command |
+|---|---|
+| View current-boot logs | `journalctl -b` |
+| View current-boot errors | `journalctl -b -p err` |
+| View current-boot kernel messages | `journalctl -k -b` |
+| List failed systemd units | `systemctl --failed` |
+| Display default boot target | `systemctl get-default` |
+| List all boot entries | `grubby --info=ALL` |
+| Display default kernel | `grubby --default-kernel` |
 
 ## GRUB Menu and Temporary Arguments
 
@@ -70,17 +65,12 @@ To use a temporary argument: select the entry, press `e`, locate the kernel comm
 
 Use `grubby` on standard GRUB/BLS systems.
 
-```bash
-# Inspect current boot entries
-grubby --info=ALL
-
-# Add or remove a persistent kernel argument
-grubby --update-kernel=ALL --args="<kernel-argument>"
-grubby --update-kernel=ALL --remove-args="<kernel-argument>"
-
-# Verify default kernel
-grubby --default-kernel
-```
+| Task | Command |
+|---|---|
+| Inspect current boot entries | `grubby --info=ALL` |
+| Add a persistent kernel argument | `grubby --update-kernel=ALL --args="<kernel-argument>"` |
+| Remove a persistent kernel argument | `grubby --update-kernel=ALL --remove-args="<kernel-argument>"` |
+| Verify default kernel | `grubby --default-kernel` |
 
 > **RHEL 10 UKI note:** Unified Kernel Image deployments use a different boot-entry and kernel-argument workflow. Do not assume `grubby` applies to UKI-based systems.
 
@@ -237,11 +227,13 @@ grubby --default-kernel
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Managing, monitoring, and updating the kernel](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/)
-- [Red Hat Enterprise Linux 10: Booting into a target system state](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_systemd_unit_files_to_customize_and_optimize_your_system/booting-into-a-target-system-state)
-- `man grubby`
-- `man grub2-reboot`
-- `man dracut`
-- `man systemctl`
-- `man findmnt`
-- `man mount`
+| Topic | Reference |
+|---|---|
+| Managing, monitoring, and updating the kernel | [Red Hat Enterprise Linux 10: Managing, monitoring, and updating the kernel](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/managing_monitoring_and_updating_the_kernel/) |
+| Booting into a target system state | [Red Hat Enterprise Linux 10: Booting into a target system state](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_systemd_unit_files_to_customize_and_optimize_your_system/booting-into-a-target-system-state) |
+| Bootloader configuration | `man grubby` |
+| One-time boot selection | `man grub2-reboot` |
+| `initramfs` image creation | `man dracut` |
+| Systemd control | `man systemctl` |
+| Mount inspection and verification | `man findmnt` |
+| Mounting filesystems | `man mount` |

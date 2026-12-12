@@ -41,21 +41,17 @@ fg %1
 
 ## Viewing Processes
 
+| Task | Command |
+|---|---|
+| List current user/terminal processes | `ps` |
+| List all processes (BSD / POSIX / tree) | `ps aux`; `ps -ef`; `ps -ef --forest` |
+| List custom fields sorted by CPU | `ps -eo pid,ppid,user,stat,%cpu,%mem,etime,comm --sort=-%cpu` |
+| Find processes by name / exact name / full cmdline | `pgrep -l <pattern>`; `pgrep -lx <name>`; `pgrep -af "<pattern>"` |
+
+Examples:
+
 ```bash
-# Current user and terminal
-ps
-
-# All processes
-ps aux
-ps -ef
-ps -ef --forest
-
-# Selected fields, sorted by CPU
-ps -eo pid,ppid,user,stat,%cpu,%mem,etime,comm --sort=-%cpu
-
-# Find and preview processes
 pgrep dd
-ps -eo pid,comm
 pgrep -l httpd
 pgrep -lx dd
 pgrep -af "app.py"
@@ -84,9 +80,7 @@ pgrep -af "app.py"
 
 ## Process States
 
-```bash
-ps -eo pid,ppid,user,state,stat,comm
-```
+View process state with `ps -eo pid,ppid,user,state,stat,comm`, `ps aux` (`STAT`), or `top`.
 
 | State | Code | Meaning |
 |---|---|---|
@@ -97,7 +91,7 @@ ps -eo pid,ppid,user,state,stat,comm
 | Zombie | `Z` | Exited but not reaped by parent. |
 | Idle kernel thread | `I` | Idle kernel thread. |
 
-View state in `ps aux` (`STAT`), an explicit `state` or `stat` field, or `top`.
+View `STAT` modifiers in `ps aux`, an explicit `state` or `stat` field, or `top`.
 
 | `STAT` modifier | Meaning |
 |---|---|
@@ -170,11 +164,7 @@ killall -e <process-name>
 
 ## `top`
 
-```bash
-top
-```
-
-`top` shows real-time process activity, CPU, memory, load average, and uptime.
+Run `top` to view real-time process activity, CPU, memory, load average, and uptime.
 
 | Key | Action |
 |---|---|
@@ -321,25 +311,15 @@ ps -fp <pid>
 
 ## References
 
-- [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/)
-- [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/)
-- [Red Hat Enterprise Linux 10: Monitoring and managing system status and performance](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/monitoring_and_managing_system_status_and_performance/)
-- `man ps`
-- `man pgrep`
-- `man pkill`
-- `man kill`
-- `man killall`
-- `man top`
-- `man free`
-- `man vmstat`
-- `man uptime`
-- `man w`
-- `man nproc`
-- `man lscpu`
-- `man nice`
-- `man renice`
-- `man systemctl`
-- `man journalctl`
-- `man mpstat`
-- `man iostat`
-- `man lsof`
+| Topic | Reference |
+|---|---|
+| RHEL 8 documentation | [Red Hat Enterprise Linux 8 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/) |
+| RHEL 9 documentation | [Red Hat Enterprise Linux 9 documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/) |
+| Monitoring system status and performance | [Red Hat Enterprise Linux 10: Monitoring and managing system status and performance](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/monitoring_and_managing_system_status_and_performance/) |
+| Process listing and search | `man ps`; `man pgrep`; `man pkill` |
+| Signals and termination | `man kill`; `man killall` |
+| Interactive & memory monitoring | `man top`; `man free`; `man vmstat` |
+| Load and CPU info | `man uptime`; `man w`; `man nproc`; `man lscpu` |
+| Scheduling priority | `man nice`; `man renice` |
+| Systemd and journal logs | `man systemctl`; `man journalctl` |
+| `sysstat` & open files | `man mpstat`; `man iostat`; `man lsof` |

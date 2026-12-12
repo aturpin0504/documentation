@@ -34,15 +34,20 @@ Use `journalctl` for systemd journal queries and `rsyslog` for configured text l
 
 ## View and Monitor Logs
 
+| Task | Command |
+|---|---|
+| Page a log file | `less <log-file>` |
+| Show final `n` lines of a log | `tail -n <number> <log-file>` |
+| Follow a rotating text log | `tail -F <log-file>` |
+| Search a log file for a pattern | `grep "<pattern>" <log-file>` |
+| Write a test entry to syslog | `logger "<message>"`; `logger -p <facility>.<priority> "<message>"` |
+
+Examples:
+
 ```bash
-# Read, tail, and search traditional log files
-less /var/log/messages
 tail -n 20 /var/log/secure
 tail -F /var/log/messages
 grep "Failed password" /var/log/secure
-
-# Write test entries to syslog
-logger "Maintenance task completed"
 logger -p user.notice "Custom application status message"
 ```
 
@@ -114,17 +119,7 @@ journalctl --vacuum-size=500M
 
 ## `rsyslog` Configuration
 
-`rsyslog` rules use:
-
-```text
-facility.priority    destination
-```
-
-Example:
-
-```rsyslog
-authpriv.*    /var/log/secure
-```
+`rsyslog` rules use the syntax `facility.priority    destination` (for example, `authpriv.*    /var/log/secure`).
 
 | Location | Purpose |
 |---|---|
@@ -230,19 +225,13 @@ logrotate -f /etc/logrotate.conf
 
 ## Troubleshooting
 
-```bash
-# Logging service states
-systemctl status systemd-journald
-systemctl status rsyslog
-
-# Recent errors, unit logs, and journal disk usage
-journalctl -b -p err
-journalctl -u <unit> -b --no-pager -n 100
-journalctl --disk-usage
-
-# Validate rsyslog configuration syntax
-rsyslogd -N 1
-```
+| Check | Command |
+|---|---|
+| Journal and rsyslog service status | `systemctl status systemd-journald`; `systemctl status rsyslog` |
+| Recent current-boot errors | `journalctl -b -p err` |
+| Recent unit logs | `journalctl -u <unit> -b --no-pager -n 100` |
+| Journal disk usage | `journalctl --disk-usage` |
+| Validate `rsyslog` syntax | `rsyslogd -N 1` |
 
 ## Important Tips
 
@@ -257,13 +246,11 @@ rsyslogd -N 1
 
 ## References
 
-- [Red Hat Enterprise Linux 10: Troubleshooting problems by using log files](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/troubleshooting-problems-by-using-log-files)
-- [Red Hat Enterprise Linux 10: Configuring a remote logging solution](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/configuring-a-remote-logging-solution)
-- [Red Hat Enterprise Linux 10: Configuring the systemd journal](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/configuring-the-systemd-journal-by-using-rhel-system-roles)
-- `man journalctl`
-- `man systemd-journald`
-- `man journald.conf`
-- `man rsyslog.conf`
-- `man rsyslogd`
-- `man logger`
-- `man logrotate`
+| Topic | Reference |
+|---|---|
+| Troubleshooting with log files | [Red Hat Enterprise Linux 10: Troubleshooting problems by using log files](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/troubleshooting-problems-by-using-log-files) |
+| Remote logging | [Red Hat Enterprise Linux 10: Configuring a remote logging solution](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/configuring-a-remote-logging-solution) |
+| Configuring the systemd journal | [Red Hat Enterprise Linux 10: Configuring the systemd journal](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/risk_reduction_and_recovery_operations/configuring-the-systemd-journal-by-using-rhel-system-roles) |
+| Journalctl & journald | `man journalctl`; `man systemd-journald`; `man journald.conf` |
+| Rsyslog | `man rsyslog.conf`; `man rsyslogd` |
+| Syslog & log rotation | `man logger`; `man logrotate` |
