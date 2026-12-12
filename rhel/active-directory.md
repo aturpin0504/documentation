@@ -9,34 +9,29 @@ permalink: /rhel/active-directory/
 # Join RHEL to Active Directory
 
 > **Scope:** RHEL 8–10 systems using Bash, SSSD, `realmd`, and POSIX ID mapping.  
-> **Administrative workflow:** Authorized administrators are normally in `wheel` and begin administrative work with `sudo -i`. Unless noted otherwise, state-changing commands run from the resulting root shell. Do not prepend routine commands with `sudo` after entering that shell.  
-> **Repository source:** Managed hosts obtain packages and metadata from enabled approved internal repositories, normally through Satellite. Do not assume direct internet access.
+> **Administrative workflow:** Authorized administrators normally use `sudo -i`. Unless noted otherwise, state-changing commands run from the resulting root shell; do not prepend routine commands with `sudo`.  
+> **Repositories:** Install packages only from enabled approved internal repositories, normally through Satellite. Do not assume direct internet access.
 
-This procedure directly joins a RHEL host to an Active Directory (AD) domain by using `realmd` and the System Security Services Daemon (SSSD).
+Use this procedure to join a RHEL host directly to an Active Directory (AD) domain by using `realmd` and the System Security Services Daemon (SSSD).
 
 {: .warning }
-> **POSIX ID mapping:** This procedure uses SSSD's default algorithmic POSIX ID mapping. Do not use `realm join --automatic-id-mapping=no` and do not set `ldap_id_mapping = false` on hosts governed by this standard. Those settings use POSIX attributes stored in AD instead.
+> **POSIX ID mapping:** This procedure uses SSSD's default algorithmic POSIX ID mapping. Do not use `realm join --automatic-id-mapping=no` or set `ldap_id_mapping = false`; those settings use POSIX attributes stored in AD.
 
-## Supported Windows Platforms
+## Active Directory Domain Controller Compatibility
 
-Red Hat documents the following Windows Server platforms for direct Active Directory integration using SSSD and `realmd`:
+The following Windows Server versions apply to Active Directory Domain Services (AD DS) domain controllers used for direct RHEL integration with SSSD and `realmd`.
 
-| RHEL release | Supported Windows Server platforms |
+| RHEL release | Supported AD DS domain-controller operating systems |
 |---|---|
 | RHEL 8 | Windows Server 2022 (RHEL 8.7 or later), Windows Server 2019, Windows Server 2016, and Windows Server 2012 R2 |
 | RHEL 9 | Windows Server 2022 (RHEL 9.1 or later), Windows Server 2019, Windows Server 2016, and Windows Server 2012 R2 |
 | RHEL 10 | Windows Server 2022, Windows Server 2019, and Windows Server 2016 |
 
-Supported Active Directory functional levels:
+Supported AD forest and domain functional levels: Windows Server 2008 through Windows Server 2016.
 
-| Functional level | Supported range |
-|---|---|
-| Forest functional level | Windows Server 2008 through Windows Server 2016 |
-| Domain functional level | Windows Server 2008 through Windows Server 2016 |
-
-> **Note:** Windows Server 2019 and Windows Server 2022 use Windows Server 2016 as their highest Active Directory functional level.
+> **Note:** Windows Server 2019 and Windows Server 2022 use Windows Server 2016 as their highest AD functional level.
 >
-> **Warning:** Do not document Windows Server 2012 R2 as supported for new RHEL 10 integrations. It is not included in the current RHEL 10 tested-platform list. Validate current vendor support and organizational standards before deploying against a newer Windows Server release or functional level.
+> **Warning:** Windows Server 2012 R2 is not in the current RHEL 10 tested-platform list. Validate vendor support and organizational standards before using a newer Windows Server release or functional level.
 
 ## Prerequisites
 
