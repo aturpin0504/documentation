@@ -8,608 +8,563 @@ permalink: /rhel/active-directory/
 
 # Join RHEL to Active Directory
 
+Join RHEL 8–10 systems directly to Active Directory (AD) using `realmd`, SSSD, and POSIX ID mapping in a STIG-aligned environment.
+
 > **Scope:** RHEL 8–10 systems using Bash, SSSD, `realmd`, and POSIX ID mapping.  
-> **Administrative workflow:** Authorized administrators normally use `sudo -i`. Unless noted otherwise, state-changing commands run from the resulting root shell; do not prepend routine commands with `sudo`.  
-> **Repositories:** Install packages only from enabled approved internal repositories, normally through Satellite. Do not assume direct internet access.
+> **Workflow:** Run state-changing commands from the root shell after `sudo -i`; do not prepend routine commands with `sudo`.  
+> **Content source:** Install packages only from approved internal repositories (Satellite). Do not assume direct internet access.
 
-Use this procedure to join a RHEL host directly to an Active Directory (AD) domain by using `realmd` and the System Security Services Daemon (SSSD).
+## Overview
 
-{: .warning }
-> **POSIX ID mapping:** This procedure uses SSSD's default algorithmic POSIX ID mapping. Do not use `realm join --automatic-id-mapping=no` or set `ldap_id_mapping = false`; those settings use POSIX attributes stored in AD.
+Direct AD integration joins a RHEL host to an AD domain without Red Hat IdM or AD-stored POSIX attributes (`uidNumber`, `gidNumber`, `unixHomeDirectory`, `loginShell`). SSSD algorithmically maps AD SIDs to Linux UIDs and GIDs for consistent ownership across joined hosts.
 
-## Active Directory Domain Controller Compatibility
-
-The following Windows Server versions apply to Active Directory Domain Services (AD DS) domain controllers used for direct RHEL integration with SSSD and `realmd`.
-
-| RHEL release | Supported AD DS domain-controller operating systems |
+| Component | Role |
 |---|---|
-| RHEL 8 | Windows Server 2022 (RHEL 8.7 or later), Windows Server 2019, Windows Server 2016, and Windows Server 2012 R2 |
-| RHEL 9 | Windows Server 2022 (RHEL 9.1 or later), Windows Server 2019, Windows Server 2016, and Windows Server 2012 R2 |
-| RHEL 10 | Windows Server 2022, Windows Server 2019, and Windows Server 2016 |
-
-Supported AD forest and domain functional levels: Windows Server 2008 through Windows Server 2016. Windows Server 2019 and Windows Server 2022 use Windows Server 2016 as their highest AD functional level.
+| **Active Directory** | Central identity provider for user accounts, groups, computer objects, and Kerberos authentication. |
+| **`realmd`** | Discovers AD domains and generates initial SSSD, Kerberos, and `authselect` configuration. |
+| **`adcli`** | Creates or updates the AD computer object and manages `/etc/krb5.keytab`. |
+| **SSSD (`sssd`)** | Resolves AD identities, authenticates via LDAP/Kerberos, maps SIDs to POSIX IDs, and caches credentials for offline use. |
+| **Kerberos (`krb5`)** | Issues and verifies host and user authentication tickets against AD domain controllers. |
+| **NSS** | Routes user and group lookups (`/etc/nsswitch.conf`) to SSSD alongside local files. |
+| **PAM** | Enforces login, account, and session checks (`/etc/pam.d/`, managed by `authselect`). |
+| **`oddjob-mkhomedir`** | Creates local home directories automatically on first AD login. |
 
 {: .warning }
-> Windows Server 2012 R2 is not in the current RHEL 10 tested-platform list. Validate vendor support and organizational standards before using a newer Windows Server release or functional level.
+> **POSIX ID mapping:** Keep SSSD's default algorithmic mapping. Do not use `realm join --automatic-id-mapping=no` or `ldap_id_mapping = false`, and keep the same mapping model across all hosts sharing files.
+
+## Compatibility
+
+| RHEL Release | Supported AD DS Domain-Controller OS |
+|---|---|
+| RHEL 8 | Windows Server 2022 (8.7+), 2019, 2016, 2012 R2 |
+| RHEL 9 | Windows Server 2022 (9.1+), 2019, 2016, 2012 R2 |
+| RHEL 10 | Windows Server 2022, 2019, 2016 |
+
+Supported AD functional levels are Windows Server 2008 through 2016 (Windows Server 2019 and 2022 use the 2016 functional level).
+
+{: .warning }
+> Windows Server 2012 R2 is not supported on RHEL 10. Confirm DC OS versions, functional levels, and STIG requirements before joining.
 
 ## Prerequisites
 
-Complete and verify each prerequisite section in this document before joining the RHEL host to Active Directory.
+### AD Join Account and OU Delegation
 
-1. Confirm host-specific readiness.
-2. Install required RHEL packages and validation tools.
-3. Configure and validate AD DNS resolution.
-4. Configure and validate time synchronization.
-5. Confirm required network paths and ports are approved and available.
-6. Confirm the AD join account has the required delegated permissions for the target organizational unit (OU).
+Identify the target Active Directory organizational unit (OU) or container where RHEL computer objects will reside (for example, the built-in `Computers` container or a dedicated Linux OU) and use a dedicated AD service account for domain joins.
 
-The domain-join procedure assumes that all prerequisite configuration and validation steps below have completed successfully.
+Delegate least-privilege permissions for that service account over the target OU in **Active Directory Users and Computers** (`dsa.msc`):
 
-### Host-Specific Readiness
-
-Confirm the following before changing the host:
-
-- The hostname is approved, stable, and unique in AD.
-- An approved AD domain name, join account, and target OU, if used, are identified.
-- Required packages are available from enabled approved internal repositories.
-- An approved AD group exists for interactive logon access.
-- If administrative access is required, an approved AD administrator group exists.
-- An approved AD test user is available for post-join verification.
-- No local account uses the same short login name as an AD user expected to access the host.
-- Physical servers requiring local console access have an approved CAC/PIV authentication design and supported smart-card reader.
-
-Direct SSSD integration supports a single AD forest by default. Use fully qualified names such as `<ad-user>@<ad-domain>` unless organizational configuration specifies otherwise.
-
-### Install Required Tools
-
-Enter a root login shell, then install the packages required for DNS validation, time synchronization, AD discovery, domain enrollment, SSSD integration, and SSSD diagnostics:
-
-```bash
-sudo -i
-
-dnf install -y bind-utils chrony samba-common-tools realmd oddjob oddjob-mkhomedir sssd sssd-tools adcli krb5-workstation
-```
-
-Physical servers that require CAC/PIV authentication at the local console also require smart-card middleware:
-
-```bash
-dnf install -y opensc pcsc-lite pcsc-lite-ccid
-```
-
-- `sssd-tools` provides the `sssctl` diagnostic utility.
-- Managed hosts normally receive synchronized repositories automatically through Satellite. Where Content Views are used, confirm that the applicable Content View includes the required packages before installation.
-- **Physical servers:** Install `opensc`, `pcsc-lite`, and `pcsc-lite-ccid` only on physical servers that require CAC/PIV authentication and use supported smart-card readers.
-- **Remote administration:** Routine SSH administration does not require smart-card middleware on the target server solely because the administrator uses a CAC/PIV card on their client workstation.
+1. Select **View** > **Advanced Features**.
+2. Right-click the target OU (or container) and select **Delegate Control**, then click **Next**.
+3. Click **Add**, browse for and select the AD join service account, and click **Next**.
+4. Select **Create a custom task to delegate** and click **Next**.
+5. Select **Only the following objects in the folder**, check **Computer objects**, check **Create selected objects in this folder**, and click **Next**.
+6. Under **Show these permissions**, check both **General** and **Property-specific**, then select the following **Computer** object permissions:
+   - **Standard:**
+     - Reset password
+     - Read and write Account Restrictions
+     - Validated write to DNS host name
+     - Validated write to service principal name
+   - **Linux-specific:**
+     - Read and write DNS host name attributes
+     - Read `dNSHostName`
+     - Write `dNSHostName`
+     - Read `msDS-AdditionalSamAccountName`
+     - Write `msDS-AdditionalSamAccountName`
+     - Read `msDS-SupportedEncryptionTypes`
+     - Write `msDS-SupportedEncryptionTypes`
+     - Read `operatingSystem` (Operating System)
+     - Write `operatingSystem` (Operating System)
+     - Read `operatingSystemVersion` (Operating System Version)
+     - Write `operatingSystemVersion` (Operating System Version)
+     - Read `operatingSystemServicePack`
+     - Write `operatingSystemServicePack`
+     - Read `servicePrincipalName`
+     - Write `servicePrincipalName`
+     - Read `userAccountControl`
+     - Write `userAccountControl`
+     - Read `userPrincipalName`
+     - Write `userPrincipalName`
+7. Click **Next**, review the delegation summary, and click **Finish**.
 
 {: .warning }
-> Installing smart-card packages does not by itself enable CAC/PIV authentication. Smart-card authentication requires separate SSSD, PAM, `authselect`, certificate, and reader-validation configuration.
+> Do not grant **Full Control**, **GenericAll**, or **Delete selected objects in this folder** unless explicitly required by an approved deprovisioning workflow.
 
-### Configure AD DNS
+#### Verify OU Delegation
 
-Use Microsoft DNS for the AD domain. Configure the RHEL host with its assigned static Internet Protocol version 4 (IPv4) address, prefix length, default gateway, and approved Microsoft DNS servers before joining the domain.
-
-Do not proceed with the domain join until the static network configuration is active and both forward and reverse DNS lookups resolve correctly.
-
-#### Configure the Static Network Profile
-
-Identify the active NetworkManager connection profile:
-
-```bash
-nmcli connection show --active
-```
-
-Configure the assigned static IPv4 address, default gateway, Microsoft DNS servers, and AD DNS search domain:
-
-```bash
-nmcli connection modify '<connection-name>' \
-  ipv4.method manual \
-  ipv4.addresses '<ipv4-address>/<prefix-length>' \
-  ipv4.gateway '<ipv4-gateway>' \
-  ipv4.dns '<dns-server-1> <dns-server-2>' \
-  ipv4.dns-search '<ad-domain>'
-
-nmcli connection up '<connection-name>'
-```
-
-{: .warning }
-> Applying a modified network connection can interrupt an active SSH session.
->
-> - **Virtual machines:** Perform IP-address, gateway, or DNS changes from the VM console.
-> - **Physical servers:** Perform network changes from the physical console or an approved out-of-band management connection.
->
-> Do not apply network-connection changes through the SSH session expected to remain connected.
-
-Verify the active IPv4 configuration:
-
-```bash
-ip -4 address show
-ip route show default
-cat /etc/resolv.conf
-```
-
-Confirm that the following assigned values are correct:
-
-| Value | Example |
-|---|---|
-| Static IPv4 address | `10.20.30.40` |
-| Prefix length | `24` |
-| Default gateway | `10.20.30.1` |
-| Primary Microsoft DNS server | `10.20.10.10` |
-| Secondary Microsoft DNS server | `10.20.10.11` |
-| AD DNS search domain | `ad.example.com` |
-
-> **Note:** Configure persistent network settings through NetworkManager or other approved host-configuration tooling. Do not manually maintain `/etc/resolv.conf`; it can be regenerated by NetworkManager or other configuration services.
-
-#### Create Forward and Reverse Records
-
-An authorized Microsoft DNS administrator must create or verify the following records in the appropriate DNS zones:
-
-- A forward `A` record for `<rhel-hostname>.<ad-domain>` in the applicable forward lookup zone.
-- A reverse `PTR` record for `<ipv4-address>` in the applicable reverse lookup zone.
-- If IPv6 is used, an `AAAA` record and corresponding IPv6 reverse `PTR` record.
-
-The forward and reverse records must resolve to the same fully qualified domain name (FQDN).
-
-Example values:
-
-| Value | Example |
-|---|---|
-| RHEL hostname | `rhel01` |
-| AD domain | `ad.example.com` |
-| RHEL FQDN | `rhel01.ad.example.com` |
-| IPv4 address | `10.20.30.40` |
-| Forward lookup zone | `ad.example.com` |
-| Reverse lookup zone | `30.20.10.in-addr.arpa` |
-
-Use Microsoft DNS Manager or the DNS Server PowerShell module.
-
-Create the `A` record and associated `PTR` record when the matching reverse lookup zone exists on the selected DNS server:
-
-```powershell
-Add-DnsServerResourceRecordA `
-  -ComputerName '<dns-server>' `
-  -ZoneName '<ad-domain>' `
-  -Name '<rhel-hostname>' `
-  -IPv4Address '<ipv4-address>' `
-  -CreatePtr
-```
-
-Alternatively, create the `PTR` record separately when required by the local DNS zone design:
-
-```powershell
-Add-DnsServerResourceRecordPtr `
-  -ComputerName '<dns-server>' `
-  -ZoneName '<reverse-zone>' `
-  -Name '<reverse-record-name>' `
-  -PtrDomainName '<rhel-hostname>.<ad-domain>.'
-```
-
-> **Note:** Do not run both methods for the same address. Use `-CreatePtr` when the DNS server hosts the correct reverse lookup zone; otherwise, create the `PTR` record explicitly in the approved reverse zone.
->
-> **Security:** Do not use `-AllowUpdateAny` unless explicitly required by approved DNS policy. If SSSD dynamic DNS updates will be enabled later, coordinate DNS record ownership and update permissions with the Microsoft DNS administrator.
-
-#### Verify RHEL DNS Resolution
-
-Query the designated Microsoft DNS server directly:
-
-```bash
-# Verify the forward A record
-dig @<dns-server> <rhel-hostname>.<ad-domain> A +short
-
-# Verify the reverse PTR record
-dig @<dns-server> -x <ipv4-address> +short
-
-# Verify AD LDAP service discovery
-dig @<dns-server> _ldap._tcp.<ad-domain> SRV +short
-```
-
-Then verify that the RHEL host's configured resolver returns the expected forward and reverse results:
-
-```bash
-# Verify forward lookup through the host resolver
-getent ahostsv4 <rhel-hostname>.<ad-domain>
-
-# Verify reverse lookup through the host resolver
-getent hosts <ipv4-address>
-```
-
-Expected results:
-
-- The forward lookup returns `<ipv4-address>`.
-- The reverse lookup returns `<rhel-hostname>.<ad-domain>`.
-- The LDAP Service Record (SRV) lookup returns one or more AD domain controllers.
-
-> **Troubleshooting:** If direct queries to the designated Microsoft DNS server succeed but the `getent` queries fail, correct the RHEL NetworkManager profile or Name Service Switch configuration before continuing. Do not use public DNS servers for AD domain discovery.
-
-### Configure Time Synchronization
-
-Use an approved internal Network Time Protocol (NTP) source. Accurate time synchronization is required for Kerberos authentication.
-
-Review the current time and Chrony service status:
-
-```bash
-timedatectl status
-systemctl status chronyd --no-pager
-```
-
-If local Chrony configuration is authorized, update `/etc/chrony.conf` to use approved time sources. Preserve organization-required directives and replace only unapproved `server` or `pool` entries.
-
-Example configuration:
-
-```text
-server <approved-time-source-1> iburst
-server <approved-time-source-2> iburst
-```
-
-Restart and enable Chrony after updating the configuration:
-
-```bash
-systemctl enable chronyd
-systemctl restart chronyd
-```
-
-Verify synchronization:
-
-```bash
-chronyc tracking
-chronyc sources -v
-```
-
-Expected results:
-
-- `chronyc tracking` reports a normal synchronization state.
-- `chronyc sources -v` shows an approved selected source, identified by `^*`.
-
-> **Troubleshooting:** If Chrony has no reachable source, verify DNS resolution, User Datagram Protocol (UDP) port 123 connectivity, and the approved time-source configuration before continuing.
-
-### Confirm Network Access
-
-Coordinate the exact firewall and routing requirements with the AD and network teams. Confirm that the RHEL host can reach the required AD DNS servers, domain controllers, global catalog servers, and approved time sources.
-
-| Service | Port | Protocol | Purpose |
-|---|---:|---|---|
-| DNS | 53 | TCP and UDP | AD domain and service discovery |
-| Kerberos | 88 | TCP and UDP | Authentication |
-| Kerberos password service | 464 | TCP and UDP | Password operations |
-| LDAP | 389 | TCP and UDP | Directory queries |
-| LDAP Global Catalog | 3268 | TCP | AD provider queries |
-| SMB | 445 | TCP and UDP | AD Group Policy Object access, if used |
-| LDAPS | 636 | TCP | Optional encrypted LDAP |
-| LDAPS Global Catalog | 3269 | TCP | Optional encrypted global catalog |
-| NTP | 123 | UDP | Time synchronization |
-| Chrony command port | 323 | UDP | Optional remote Chrony monitoring or management |
-
-The DNS and Chrony verification commands in the preceding sections confirm the required DNS and time-source paths. Validate the remaining required network paths through approved network testing procedures before joining the host.
-
-> **Note:** Access requirements primarily involve connectivity from the RHEL host to AD infrastructure. Do not open inbound services on the RHEL host solely to support an AD domain join.
-
-### Confirm AD Join Account and OU Delegation
-
-Use a dedicated, approved AD join account or delegated AD join group. Scope delegation to the target computer container or organizational unit (OU); do not use Domain Admin credentials for routine RHEL domain joins.
-
-Do not rely on the default ability for ordinary users to add workstations to the domain unless explicitly authorized by organizational policy.
-
-Confirm the following with the AD administration team:
-
-- The target container or OU exists and its distinguished name is known.
-- The AD join account or delegated group is authorized only for the approved target container or OU.
-- The account can create new computer objects in the target container or OU.
-- If computer accounts are pre-staged, the join account is authorized to reuse and manage the applicable computer object.
-- The join account password is available to the authorized administrator but is not stored in scripts, command history, or configuration files.
-
-Example target OU distinguished name: `OU=Linux,OU=Servers,DC=ad,DC=example,DC=com`.
-
-#### Existing or Pre-Staged Computer Objects
-
-If a Computer object with the intended RHEL hostname already exists in Active Directory, treat the join as a computer-account reuse operation rather than a new-object creation.
-
-Before joining, determine whether the existing object is:
-
-- A pre-staged Computer object intentionally created for this RHEL host.
-- A stale object from a previous join, rebuild, or retired system.
-- An object assigned to another active system.
-- An unrecognized object requiring AD administrator review.
-
-Do not reuse, reset, delete, or overwrite an existing Computer object until its ownership and lifecycle status are confirmed.
-
-When reusing an existing Computer object, the AD join account requires permissions on that object to update the computer password and required attributes. Creation permission on the parent organizational unit (OU) alone is not sufficient.
-
-The join process can update the following existing Computer-object attributes as needed:
-
-- Computer account password
-- `dNSHostName`
-- `servicePrincipalName`
-- `userAccountControl`
-- `sAMAccountName`, when the hostname changes
-
-Confirm the following before reusing an existing Computer object:
-
-- The object is in the approved target container or OU.
-- The object name and `dNSHostName` match the intended RHEL host.
-- The previous host, if any, is retired, rebuilt, or otherwise confirmed not to use the Computer object.
-- No conflicting service principal names (SPNs) exist on another active Computer object.
-- The AD join account is the object owner or has approved delegated permissions to reuse and modify the object.
-- Any AD computer-account reuse policy permits the approved join account to reuse the object.
-- The DNS forward and reverse records match the assigned static IP address and intended fully qualified domain name (FQDN).
-
-> **Warning:** Reusing an existing Computer object can reset its machine password and invalidate the previous system's Kerberos keytab. Do not reuse an object assigned to another active host.
-
-> **Recovery:** If a RHEL host was previously joined and its machine-account trust is no longer valid, use the approved keytab or machine-account recovery procedure. Do not delete and recreate the AD Computer object as a routine troubleshooting step.
-
-#### Required Delegation Scope
-
-Apply the following permissions only to the approved target container or OU and its descendant **Computer** objects.
-
-| Scope | Delegation requirement |
-|---|---|
-| Target container or OU | Create Computer objects |
-| Target container or OU | Delete Computer objects only when explicitly required for an approved lifecycle or deprovisioning workflow |
-| Descendant Computer objects | Reset password |
-| Descendant Computer objects | Read and write Account Restrictions |
-| Descendant Computer objects | Validated write to DNS host name |
-| Descendant Computer objects | Validated write to service principal name |
-| Descendant Computer objects | Read and write DNS host name attributes |
-
-#### Additional Linux Computer-Object Permissions
-
-For Linux domain joins, grant the following read and write permissions on descendant Computer objects when required by the approved RHEL join procedure:
-
-- `dNSHostName`
-- `msDS-AdditionalSamAccountName`
-- `msDS-SupportedEncryptionTypes`
-- `operatingSystem`
-- `operatingSystemVersion`
-- `operatingSystemServicePack`
-- `servicePrincipalName`
-- `userAccountControl`
-- `userPrincipalName`
-
-> **Note:** The Active Directory Users and Computers interface can display different friendly names for these attributes. Use the LDAP display names above when validating the delegated permissions.
->
-> **Warning:** Do not grant Full Control, GenericAll, unrestricted Write All Properties, or deletion rights merely to simplify a domain join. Delegate only the approved permissions on the intended container or OU.
-
-#### Delegate Permissions in Active Directory Users and Computers
-
-An authorized AD administrator can delegate the required permissions by using Active Directory Users and Computers (`dsa.msc`).
-
-1. Open **Active Directory Users and Computers** with an account authorized to delegate permissions.
-2. Select **View** > **Advanced Features**.
-3. Expand the domain and locate the approved target computer container or organizational unit (OU).
-4. Right-click the target container or OU and select **Delegate Control**.
-5. Add the approved AD join account or delegated AD join group.
-6. Select **Create a custom task to delegate**.
-7. Select **Only the following objects in the folder**, select **Computer objects**, and select **Create selected objects in this folder**.
-8. Complete the Delegation of Control Wizard.
-9. Right-click the target container or OU, select **Properties**, open the **Security** tab, and select **Advanced**.
-10. Select **Add**, specify the approved AD join account or delegated AD join group, and set **Applies to** to **Descendant Computer objects**.
-11. Under **Permissions**, select **General** and **Property-specific**, then grant the following **Allow** permissions.
-
-**Standard Computer-object permissions:**
-
-- Reset password
-- Read Account Restrictions
-- Write Account Restrictions
-- Validated write to DNS host name
-- Validated write to service principal name
-
-**Linux-specific DNS host name permissions:**
-
-- Read DNS host name attributes
-- Write DNS host name attributes
-
-**Linux-specific Computer-object attribute permissions:**
-
-- Read and write `dNSHostName`
-- Read and write `msDS-AdditionalSamAccountName`
-- Read and write `msDS-SupportedEncryptionTypes`
-- Read and write `operatingSystem`
-- Read and write `operatingSystemVersion`
-- Read and write `operatingSystemServicePack`
-- Read and write `servicePrincipalName`
-- Read and write `userAccountControl`
-- Read and write `userPrincipalName`
-
-12. Save the access control entry and confirm that it applies to descendant Computer objects.
-
-> **Warning:** Do not select **Delete selected objects in this folder** unless deletion rights are explicitly required for an approved lifecycle or deprovisioning workflow.
->
-> **Warning:** Do not grant Full Control, GenericAll, or unrestricted Write All Properties to simplify a RHEL domain join. Grant only the required permissions on the approved target container or OU.
->
-> **Note:** Some Active Directory interfaces display friendly attribute names rather than LDAP display names. Use the LDAP display names in this procedure when validating the delegated access control entry.
-
-#### Verify the Delegation
-
-From an approved AD administration workstation, verify that the target OU and join account resolve:
+Run the following PowerShell script with the `ActiveDirectory` module to verify delegated permissions without relying on hardcoded GUIDs. Specify `$JoinAccount` as `<AD-JOIN-ACCOUNT>@<DOMAIN-FQDN>` when the account is in a different domain than the target OU:
 
 ```powershell
 Import-Module ActiveDirectory
 
-Get-ADOrganizationalUnit -Identity '<target-ou-distinguished-name>'
-Get-ADUser -Identity '<ad-join-user>'
+# Set these values for the target environment
+$TargetOU       = "<TARGET-OU-DN>"                  # e.g., "OU=Linux,OU=Servers,DC=child,DC=example,DC=com"
+$TargetDomainDC = $env:COMPUTERNAME                 # DC in the target OU's domain
+$JoinAccount    = "<AD-JOIN-ACCOUNT>@<DOMAIN-FQDN>" # Omit @<DOMAIN-FQDN> if in the same domain as $TargetDomainDC
+
+if ($JoinAccount -match '^([^@]+)@([^@]+)$') {
+    $joinUser   = $Matches[1]
+    $joinServer = $Matches[2]
+}
+else {
+    $joinUser   = $JoinAccount
+    $joinServer = $TargetDomainDC
+}
+
+$rootDse = Get-ADRootDSE -Server $TargetDomainDC
+$account = Get-ADUser -Identity $joinUser -Server $joinServer -Properties SID
+$sid     = $account.SID.Value
+
+# Look up schemaIDGUID for a class or attribute
+function Get-SchemaGuid {
+    param([string]$LdapName)
+    $obj = Get-ADObject -Server $TargetDomainDC `
+        -SearchBase $rootDse.schemaNamingContext `
+        -LDAPFilter "(lDAPDisplayName=$LdapName)" `
+        -Properties schemaIDGUID
+    if (-not $obj) { throw "Schema object not found: $LdapName" }
+    [Guid]$obj.schemaIDGUID
+}
+
+# Look up rightsGuid for an extended right, property set, or validated write
+function Get-ExtendedRightGuid {
+    param([string]$Name)
+    $obj = Get-ADObject -Server $TargetDomainDC `
+        -SearchBase "CN=Extended-Rights,$($rootDse.configurationNamingContext)" `
+        -LDAPFilter "(name=$Name)" `
+        -Properties rightsGuid
+    if (-not $obj) { throw "Extended right not found: $Name" }
+    [Guid]$obj.rightsGuid
+}
+
+$computerGuid = Get-SchemaGuid "computer"
+
+# Define required checks: Label, Right, ObjectType GUID, Expected Inheritance, Expected InheritedObjectType
+$checks = @(
+    @{ Name = "Create Computer objects";          Right = "CreateChild";   ObjectType = $computerGuid;                                          Inheritance = "All|None";        InheritedType = [Guid]::Empty }
+    @{ Name = "Reset password";                   Right = "ExtendedRight"; ObjectType = (Get-ExtendedRightGuid "User-Force-Change-Password"); Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Read Account Restrictions";        Right = "ReadProperty";  ObjectType = (Get-ExtendedRightGuid "User-Account-Restrictions");  Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Write Account Restrictions";       Right = "WriteProperty"; ObjectType = (Get-ExtendedRightGuid "User-Account-Restrictions");  Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Read DNS host name attributes";    Right = "ReadProperty";  ObjectType = (Get-ExtendedRightGuid "DNS-Host-Name-Attributes");   Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Write DNS host name attributes";   Right = "WriteProperty"; ObjectType = (Get-ExtendedRightGuid "DNS-Host-Name-Attributes");   Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Validated write to DNS host name"; Right = "Self";          ObjectType = (Get-ExtendedRightGuid "Validated-DNS-Host-Name");    Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Validated write to SPN";           Right = "Self";          ObjectType = (Get-ExtendedRightGuid "Validated-SPN");              Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+)
+
+$attributes = @(
+    "dNSHostName",
+    "msDS-AdditionalSamAccountName",
+    "msDS-SupportedEncryptionTypes",
+    "operatingSystem",
+    "operatingSystemVersion",
+    "operatingSystemServicePack",
+    "servicePrincipalName",
+    "userAccountControl",
+    "userPrincipalName"
+)
+
+foreach ($attr in $attributes) {
+    $guid = Get-SchemaGuid $attr
+    $checks += @{ Name = "Read $attr";  Right = "ReadProperty";  ObjectType = $guid; Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    $checks += @{ Name = "Write $attr"; Right = "WriteProperty"; ObjectType = $guid; Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+}
+
+# Read the OU DACL directly from the target domain controller as SIDs
+$ouEntry = [ADSI]"LDAP://$TargetDomainDC/$TargetOU"
+$acl = $ouEntry.psbase.ObjectSecurity.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
+    Where-Object {
+        $_.AccessControlType -eq "Allow" -and
+        $_.IdentityReference.Value -eq $sid
+    }
+
+$results = foreach ($check in $checks) {
+    $reqRight = [System.DirectoryServices.ActiveDirectoryRights]$check.Right
+    $matched = $acl | Where-Object {
+        ($_.ActiveDirectoryRights -band $reqRight) -eq $reqRight -and
+        ($_.ObjectType -eq $check.ObjectType -or $_.ObjectType -eq [Guid]::Empty) -and
+        ($_.InheritanceType.ToString() -match $check.Inheritance) -and
+        ($check.InheritedType -eq [Guid]::Empty -or $_.InheritedObjectType -eq $check.InheritedType -or $_.InheritedObjectType -eq [Guid]::Empty)
+    }
+    [PSCustomObject]@{
+        Permission = $check.Name
+        Status     = if ($matched) { "OK" } else { "MISSING" }
+    }
+}
+
+$results | Format-Table -AutoSize
 ```
 
-Review the access control entries on the target container or OU:
+### FIPS and Crypto Policy
 
-```powershell
-(Get-Acl -Path 'AD:<target-ou-distinguished-name>').Access |
-  Format-Table IdentityReference, ActiveDirectoryRights, ObjectType, InheritanceType, InheritedObjectType, AccessControlType -AutoSize
-```
+In STIG-aligned environments running in FIPS mode, RHEL 9 and RHEL 10 block Kerberos AES encryption types that use SHA-1 HMAC, which Active Directory relies on. Append the `AD-SUPPORT` sub-policy to the active `FIPS` policy before joining the domain.
 
-Confirm that the required allow permissions apply to the approved join identity or delegated group and inherit to descendant Computer objects.
+| Task | Command |
+|---|---|
+| Verify FIPS mode is enabled (`1`) | `cat /proc/sys/crypto/fips_enabled` |
+| Show active crypto policy and sub-policies | `update-crypto-policies --show` |
+| Set `FIPS:AD-SUPPORT` (standard hosts) | `update-crypto-policies --set FIPS:AD-SUPPORT` |
+| Set `FIPS:AD-SUPPORT:NO-ENFORCE-EMS` (mail relays) | `update-crypto-policies --set FIPS:AD-SUPPORT:NO-ENFORCE-EMS` |
+| Apply changes across all services | `reboot` |
 
-> **Validation:** Access control entry review does not replace an approved functional test. Validate the delegated join account by joining an approved test RHEL system or by reusing an approved pre-staged Computer object in a non-production workflow.
+{: .warning }
+> Preserve any existing required FIPS sub-policies (such as `NO-ENFORCE-EMS` on mail relays) when adding `:AD-SUPPORT`, and record approval with your security/STIG authority if required. A reboot is required after changing the crypto policy.
 
-> **Security:** Delegate only the permissions required for the approved target OU. Use separate identities for domain joining, system administration, and AD object deprovisioning when organizational policy requires separation of duties.
+### DNS Configuration and Verification
 
-## Join the Domain
+Configure the RHEL host to use your internal Microsoft DNS servers and AD DNS search domain via NetworkManager (do not edit `/etc/resolv.conf` directly). Before joining, ensure Microsoft DNS has matching **forward (`A` / `AAAA`)** and **reverse (`PTR`)** records for the RHEL host's FQDN.
 
-Replace the placeholders with values approved for the host.
+{: .note }
+> Use **lowercase** for the RHEL hostname (`hostnamectl`), Microsoft DNS `A`/`AAAA` and `PTR` records, and AD DNS search domain so they resolve to the exact same FQDN.
 
-Discover the AD domain:
+| Task | Command |
+|---|---|
+| Set static FQDN | `hostnamectl set-hostname <hostname>.<ad-domain>` |
+| Configure DNS servers and search domain | `nmcli connection modify "<connection-name>" ipv4.dns "<dns-1> <dns-2>" ipv4.dns-search "<ad-domain>"` |
+| Reactivate connection profile | `nmcli connection up "<connection-name>"` |
+| Verify forward DNS (`A` / `AAAA`) | `dig +short <hostname>.<ad-domain> A`; `dig +short <hostname>.<ad-domain> AAAA` |
+| Verify reverse DNS (`PTR`, IPv4 or IPv6) | `dig +short -x <ip-address>` |
+| Verify host resolver (NSS / `/etc/hosts` / `resolv.conf`) | `getent ahosts <hostname>.<ad-domain>`; `getent hosts <ip-address>` |
+
+Examples:
 
 ```bash
-realm discover --server-software=active-directory <ad-domain>
+# Verify forward and reverse DNS records
+dig +short rhel01.addomain.test A
+dig +short -x 10.20.30.40
+
+# Confirm host NSS resolver matches DNS (catches /etc/hosts or nsswitch.conf issues)
+getent ahosts rhel01.addomain.test
+getent hosts 10.20.30.40
 ```
 
-Review the discovery output. Confirm that it identifies:
+{: .warning }
+> Modifying an active NetworkManager profile with `nmcli connection up` can interrupt SSH sessions. Perform network changes from the VM or physical console.
 
-- `server-software: active-directory`
-- `client-software: sssd`
-- The expected AD domain and Kerberos realm
-- `configured: no` before the initial join
+### Required Packages, Ports, and Time Synchronization
 
-Join the AD domain. The command prompts for the join account password:
+Confirm outbound network and firewall paths from the RHEL host to your Active Directory domain controllers. No inbound ports need to be opened on the RHEL host for AD integration.
+
+| Source Port | Destination Port | Protocol | Service |
+|---|---:|---|---|
+| `1024:65535` | `53` | TCP and UDP | DNS |
+| `1024:65535` | `88` | TCP and UDP | Kerberos |
+| `1024:65535` | `123` | UDP | NTP |
+| `1024:65535` | `389` | TCP and UDP | LDAP |
+| `1024:65535` | `464` | TCP and UDP | Kerberos change/set password (`kpasswd`) |
+| `1024:65535` | `636` | TCP | LDAPS |
+| `1024:65535` | `3268` | TCP | LDAP Global Catalog (used by `id_provider = ad`) |
+| `1024:65535` | `3269` | TCP | LDAP Global Catalog SSL |
+
+#### Automated Pre-Join Preparation and Verification Script
+
+This script prompts for the AD domain name and performs the following:
+
+1. Installs required AD/SSSD/DNS/time packages (and attempts to install `nmap-ncat` for `nc`, falling back to `/dev/tcp` if unavailable).
+2. Verifies `_ldap._tcp`, `_kerberos._tcp`, and `_kerberos._udp` SRV records.
+3. Tests required TCP and UDP ports against each discovered domain controller.
+4. Backs up `/etc/chrony.conf`, removes existing `server` lines, adds `server <dc> iburst maxpoll 16` for each discovered DC (STIG-compliant), enforces `root:root` / `0644` / SELinux context, restarts `chronyd`, and displays `chronyc tracking` and `chronyc sources -v`.
+
+To create and run the script from `/root` (after `sudo -i`):
+
+1. Run `vi /root/ad-prechecks.sh` and press `i` to enter Insert mode.
+2. Copy and paste the script contents below, then press `Esc` and enter `:wq` to save and quit.
+3. Make the script executable and run it: `chmod +x /root/ad-prechecks.sh && /root/ad-prechecks.sh`.
 
 ```bash
-realm join --user='<ad-join-user>@<ad-domain>' <ad-domain>
+#!/usr/bin/env bash
+read -rp "Enter AD domain (e.g. addomain.test): " AD_DOMAIN
+AD_DOMAIN="${AD_DOMAIN// /}"
+AD_DOMAIN="${AD_DOMAIN,,}"
+
+if [[ -z "$AD_DOMAIN" ]]; then
+    echo "Error: No AD domain entered. Exiting."
+    exit 1
+fi
+
+echo "=== Installing Required Packages ==="
+dnf install -y bind-utils chrony samba-common-tools realmd oddjob oddjob-mkhomedir sssd sssd-tools adcli krb5-workstation || \
+    echo "Warning: One or more required packages failed to install."
+
+if ! command -v nc &>/dev/null; then
+    echo "'nc' not found; attempting to install nmap-ncat..."
+    dnf install -y nmap-ncat &>/dev/null || echo "Note: Could not install nmap-ncat; falling back to /dev/tcp for TCP checks and skipping UDP."
+fi
+
+HAS_NC=$(command -v nc || true)
+
+echo ""
+echo "=== Verifying AD SRV Records ==="
+for srv in "_ldap._tcp.${AD_DOMAIN}" "_kerberos._tcp.${AD_DOMAIN}" "_kerberos._udp.${AD_DOMAIN}"; do
+    result=$(dig +short SRV "$srv")
+    if [[ -n "$result" ]]; then
+        echo "[OK] $srv"
+        echo "$result" | sed 's/^/  /'
+    else
+        echo "[FAIL] $srv (no records returned)"
+    fi
+done
+
+mapfile -t DCS < <(dig +short SRV "_ldap._tcp.${AD_DOMAIN}" | awk '{gsub(/\.$/, "", $4); print $4}' | sort -u)
+if [[ ${#DCS[@]} -eq 0 ]]; then
+    echo "No domain controllers found via _ldap._tcp.${AD_DOMAIN}. Exiting."
+    exit 1
+fi
+
+check_tcp() {
+    local host=$1 port=$2 label=$3
+    if [[ -n "$HAS_NC" ]]; then
+        nc -zvw 3 "$host" "$port" &>/dev/null && status="OK" || status="FAIL"
+    else
+        timeout 3 bash -c ">/dev/tcp/${host}/${port}" 2>/dev/null && status="OK" || status="FAIL"
+    fi
+    printf "  %-30s TCP/%-5s %s\n" "$label" "$port" "$status"
+}
+
+check_udp() {
+    local host=$1 port=$2 label=$3
+    if [[ -n "$HAS_NC" ]]; then
+        nc -zuvw 3 "$host" "$port" &>/dev/null && status="OPEN/NO-ICMP-REJECT" || status="FAIL"
+        printf "  %-30s UDP/%-5s %s\n" "$label" "$port" "$status"
+    fi
+}
+
+for dc in "${DCS[@]}"; do
+    echo ""
+    echo "=== Testing Domain Controller: ${dc} ==="
+    check_tcp "$dc" 53   "DNS"
+    check_udp "$dc" 53   "DNS"
+    check_tcp "$dc" 389  "LDAP"
+    check_udp "$dc" 389  "LDAP"
+    check_tcp "$dc" 636  "LDAPS"
+    check_tcp "$dc" 88   "Kerberos"
+    check_udp "$dc" 88   "Kerberos"
+    check_tcp "$dc" 464  "Kerberos kpasswd"
+    check_udp "$dc" 464  "Kerberos kpasswd"
+    check_tcp "$dc" 3268 "AD Global Catalog"
+    check_tcp "$dc" 3269 "AD Global Catalog SSL"
+    check_udp "$dc" 123  "NTP"
+done
+
+echo ""
+echo "=== Configuring Chrony Time Synchronization ==="
+cp -a /etc/chrony.conf "/etc/chrony.conf.bak.$(date +%Y%m%d-%H%M%S)"
+sed -i '/^[[:space:]]*server[[:space:]]/d' /etc/chrony.conf
+
+for dc in "${DCS[@]}"; do
+    echo "server ${dc} iburst maxpoll 16" >> /etc/chrony.conf
+done
+
+chown root:root /etc/chrony.conf
+chmod 0644 /etc/chrony.conf
+restorecon -v /etc/chrony.conf &>/dev/null || true
+systemctl enable --now chronyd
+systemctl restart chronyd
+
+echo ""
+chronyc tracking
+echo ""
+chronyc sources -v
 ```
 
-If the AD team requires the computer account in a specific OU, use the exact distinguished name they provide:
+{: .note }
+> UDP has no connection handshake, so `nc -zuv` only confirms that no ICMP Port Unreachable error was returned. Confirm `chronyc sources -v` shows an active selected source (`^*`) before joining the domain.
+
+## Discover and Join the Domain
+
+Before joining, confirm that FIPS includes `AD-SUPPORT`, the static hostname is lowercase and matches the target AD domain, and you have the join service account (`<user>` or `<user>@<domain-fqdn>`) plus the target OU distinguished name if not using the default `Computers` container.
+
+{: .warning }
+> **Existing Computer objects:** If an AD Computer object with the same name already exists, confirm its status before joining. Never reuse or delete an object belonging to another active host—reusing it resets the machine password and breaks that host's trust. If the object is stale from a retired/rebuilt system (or sits in a different OU than `--computer-ou`), remove or move it in AD first; if pre-staged in the target OU, confirm the join account has write/reset permissions on it.
+
+| Task | Command |
+|---|---|
+| Discover the AD domain | `realm discover --server-software=active-directory <REALM>` |
+| Join the AD domain (default `Computers` container) | `realm join --user='<join-user>@<JOIN-REALM>' <REALM>` |
+| Join the AD domain into a specific OU | `realm join --user='<join-user>@<JOIN-REALM>' --computer-ou='<TARGET-OU-DN>' <REALM>` |
+| Verify domain membership | `realm list` |
+
+#### Automated Domain Join Script
+
+This script validates required input, confirms FIPS includes `AD-SUPPORT`, verifies the static hostname is lowercase and matches the target domain, runs `realm discover`, and executes `realm join` (prompting interactively for the join account password).
+
+To create and run the script from `/root` (after `sudo -i`):
+
+1. Run `vi /root/ad-join.sh` and press `i` to enter Insert mode.
+2. Copy and paste the script contents below, then press `Esc` and enter `:wq` to save and quit.
+3. Make the script executable and run it: `chmod +x /root/ad-join.sh && /root/ad-join.sh`.
 
 ```bash
-realm join \
-  --user='<ad-join-user>@<ad-domain>' \
-  --computer-ou='OU=Linux,OU=Servers,DC=ad,DC=example,DC=com' \
-  <ad-domain>
-```
+#!/usr/bin/env bash
+read -rp "Enter AD domain to join (e.g. addomain.test): " AD_DOMAIN
+AD_DOMAIN="${AD_DOMAIN// /}"
+AD_DOMAIN="${AD_DOMAIN,,}"
 
-> **Security:** Do not place passwords on the command line, in scripts, or in shell history. `realm join` prompts for the join account password.
+if [[ -z "$AD_DOMAIN" ]]; then
+    echo "Error: No AD domain entered. Exiting."
+    exit 1
+fi
+REALM="${AD_DOMAIN^^}"
 
-## Restrict AD Logons
+read -rp "Enter join account (<user> or <user>@<domain-fqdn>): " JOIN_ACCOUNT
+JOIN_ACCOUNT="${JOIN_ACCOUNT// /}"
+if [[ -z "$JOIN_ACCOUNT" ]]; then
+    echo "Error: No join account entered. Exiting."
+    exit 1
+fi
 
-Do not leave domain-wide interactive logon access enabled unless that is the approved access policy. Permit an approved AD group immediately after the join.
+if [[ "$JOIN_ACCOUNT" == *@* ]]; then
+    JOIN_USER="${JOIN_ACCOUNT%%@*}"
+    JOIN_REALM="${JOIN_ACCOUNT#*@}"
+    JOIN_PRINCIPAL="${JOIN_USER}@${JOIN_REALM^^}"
+else
+    JOIN_PRINCIPAL="${JOIN_ACCOUNT}@${REALM}"
+fi
 
-```bash
-# Permit interactive logon for members of the approved AD group
-realm permit --groups '<ad-login-group>@<ad-domain>'
+read -rp "Enter target OU DN (leave blank for default Computers container): " TARGET_OU
 
-# Review the configured realm and login policy
+echo "=== Checking FIPS and Crypto Policy ==="
+if [[ "$(cat /proc/sys/crypto/fips_enabled 2>/dev/null)" == "1" ]]; then
+    CRYPTO_POLICY=$(update-crypto-policies --show)
+    if [[ "$CRYPTO_POLICY" != *"AD-SUPPORT"* ]]; then
+        echo "Error: FIPS is enabled ($CRYPTO_POLICY) without AD-SUPPORT."
+        echo "Run 'update-crypto-policies --set FIPS:AD-SUPPORT' (or include NO-ENFORCE-EMS on mail relays) and reboot first."
+        exit 1
+    fi
+    echo "[OK] Crypto policy: $CRYPTO_POLICY"
+else
+    echo "[INFO] FIPS mode is not enabled."
+fi
+
+echo "=== Checking Hostname ==="
+CURRENT_HOST=$(hostnamectl --static)
+if [[ -z "$CURRENT_HOST" || "$CURRENT_HOST" != "${CURRENT_HOST,,}" ]]; then
+    echo "Error: Static hostname '$CURRENT_HOST' must be non-empty and all lowercase."
+    echo "Run 'hostnamectl set-hostname <hostname>.${AD_DOMAIN}' and retry."
+    exit 1
+fi
+
+if [[ "$CURRENT_HOST" != *."${AD_DOMAIN}" ]]; then
+    echo "Error: Static hostname '$CURRENT_HOST' does not match target domain '${AD_DOMAIN}'."
+    echo "Run 'hostnamectl set-hostname <hostname>.${AD_DOMAIN}' and retry."
+    exit 1
+fi
+echo "[OK] Hostname: $CURRENT_HOST"
+
+echo "=== Discovering Domain: ${REALM} ==="
+realm discover --server-software=active-directory "$REALM" || {
+    echo "Error: Failed to discover ${REALM}."
+    exit 1
+}
+
+echo "=== Joining Domain: ${REALM} ==="
+if [[ -n "$TARGET_OU" ]]; then
+    realm join --user="$JOIN_PRINCIPAL" --computer-ou="$TARGET_OU" "$REALM"
+else
+    realm join --user="$JOIN_PRINCIPAL" "$REALM"
+fi
+
+echo "=== Domain Membership ==="
 realm list
 ```
 
-Use the user and group name format returned by `getent` in the local environment.
+{: .warning }
+> Do not place passwords on the command line, in scripts, or in shell history. `realm join` prompts interactively for the join account password.
 
-## Verify the Join
+## Verify the Join and Machine-Account Keytab
+
+AD computer objects normally grant `SELF` permission to change their own password and perform validated writes to `dNSHostName` and `servicePrincipalName`, allowing SSSD (via `adcli`) to renew `/etc/krb5.keytab` automatically. Confirm the join, keytab, and identity resolution after joining:
+
+| Task | Command |
+|---|---|
+| Verify domain membership and SSSD state | `realm list`; `systemctl status sssd` |
+| Verify machine-account trust and join status | `adcli testjoin` |
+| Inspect keytab principals and encryption types | `klist -ket /etc/krb5.keytab` |
+| Test Kerberos authentication using host keytab | `kinit -k <HOSTNAME>\$@<REALM>`; `kdestroy` |
+| Verify AD user and group resolution | `id '<ad-user>@<ad-domain>'`; `getent group '<ad-group>@<ad-domain>'` |
+
+Examples:
 
 ```bash
-# Confirm the configured realm
-realm list
+# Verify machine-account trust and keytab entries
+adcli testjoin
+klist -ket /etc/krb5.keytab
 
-# Confirm SSSD is running
-systemctl is-active sssd
+# Obtain and verify a host Kerberos ticket, then clear the temporary cache
+kinit -k RHEL01\$@ADDOMAIN.TEST
+klist
+kdestroy
+```
 
-# Confirm the SSSD authentication profile
+## STIG `authselect` and SSSD Configuration
+
+After joining the domain, `realmd` selects the default `sssd` profile. In a STIG environment, switch to a custom `authselect` profile (`custom/custom-sssd`) so PAM template edits persist, enable required security features, and configure SSSD's `[pam]` section.
+
+### Custom `authselect` Profile and Features
+
+| Feature | Purpose |
+|---|---|
+| `with-mkhomedir` | Creates local home directories automatically on first AD login. |
+| `without-nullok` | Removes `nullok` from `pam_unix.so` to block blank-password logins. |
+| `with-faillock` | Enables `pam_faillock.so` failed-login account lockout. |
+| `with-smartcard` | Enables smart-card/CAC/PIV authentication (add `with-smartcard-required` / `with-smartcard-lock-on-removal` where enforced). |
+
+Create and select `custom/custom-sssd`:
+
+```bash
+# Inspect current profile and features
 authselect current
 
-# Resolve an approved AD test user
-getent passwd '<ad-test-user>@<ad-domain>'
-id '<ad-test-user>@<ad-domain>'
+# Create custom profile based on sssd (do not use --symlink-pam if editing PAM templates)
+authselect create-profile custom-sssd --base-on sssd
 
-# Resolve the approved AD logon group
-getent group '<ad-login-group>@<ad-domain>'
+# Select custom profile with STIG features
+authselect select custom/custom-sssd with-mkhomedir without-nullok with-faillock with-smartcard --force
+
+# Verify authselect integrity
+authselect check
 ```
 
-Perform an interactive logon test from a separate approved session. Confirm that the test user can authenticate, receives the expected UID and GID, and receives a home directory as required by local policy.
+### SSSD `[pam]` Settings
 
-## POSIX ID Mapping
+`authselect` does not modify `/etc/sssd/sssd.conf`. Add the STIG-required `[pam]` settings to `/etc/sssd/sssd.conf` (or a `/etc/sssd/conf.d/` drop-in) and restart `sssd`:
 
-With POSIX ID mapping, SSSD algorithmically maps AD security identifiers (SIDs) to Linux user IDs (UIDs) and group IDs (GIDs). AD attributes such as `uidNumber`, `gidNumber`, `unixHomeDirectory`, and `loginShell` are not used by this configuration.
-
-Use the same SSSD ID-mapping approach on all RHEL systems that share files or otherwise depend on consistent Linux ownership values.
-
-Verify the mapped identity with:
+```ini
+[pam]
+pam_cert_auth = True
+offline_credentials_expiration = 1
+```
 
 ```bash
-id '<ad-test-user>@<ad-domain>'
-getent passwd '<ad-test-user>@<ad-domain>'
+systemctl restart sssd
 ```
 
-> **Note:** If `/etc/sssd/sssd.conf` does not contain `ldap_id_mapping`, SSSD uses its default behavior: POSIX ID mapping is enabled.
+{: .note }
+> `offline_credentials_expiration = 1` limits cached offline credential validity to 1 day. Make any direct STIG edits to `system-auth` or `password-auth` inside `/etc/authselect/custom/custom-sssd/` and run `authselect apply-changes -b` rather than editing `/etc/pam.d/` directly.
 
-## Optional: Grant AD Administrators Sudo Access
+### DoD CA Certificate Bundle (`sssd_auth_ca_db.pem`)
 
-Interactive logon authorization and sudo authorization are separate controls. Grant sudo access only to an approved AD administrator group.
-
-First, verify that the group resolves:
+When smart-card/CAC/PIV authentication is enabled, SSSD validates certificates against `/etc/sssd/pki/sssd_auth_ca_db.pem`. If you host the PEM-encoded DoD CA `.p7b` bundle in an unprotected Satellite custom repository, download it, extract the PEM certificates, and set `sssd:sssd` ownership with `0600` permissions:
 
 ```bash
-getent group '<ad-admin-group>@<ad-domain>'
+# Prepare /etc/sssd/pki
+mkdir -p /etc/sssd/pki
+chown sssd:sssd /etc/sssd/pki
+chmod 0755 /etc/sssd/pki
+
+# Download the PEM-encoded PKCS#7 (.p7b) bundle from the unprotected Satellite custom repo
+curl -fsSL \
+  "https://<satellite-fqdn>/pulp/content/<org>/Library/custom/DoD_Custom_Files/CA-Bundles/<filename>.p7b" \
+  -o /tmp/dod-ca.p7b
+
+# Extract PEM certificates from the .p7b bundle
+openssl pkcs7 -in /tmp/dod-ca.p7b -print_certs -out /etc/sssd/pki/sssd_auth_ca_db.pem
+rm -f /tmp/dod-ca.p7b
+
+# Set ownership, permissions, and SELinux context, then restart SSSD
+chown sssd:sssd /etc/sssd/pki/sssd_auth_ca_db.pem
+chmod 0600 /etc/sssd/pki/sssd_auth_ca_db.pem
+restorecon -RFv /etc/sssd/pki
+systemctl restart sssd
 ```
 
-Create the sudoers drop-in:
-
-```bash
-visudo -f /etc/sudoers.d/ad_linux_admins
-```
-
-Add the following rule, using the exact group name returned by `getent`:
-
-```sudoers
-"%<ad-admin-group>@<ad-domain>" ALL=(ALL) ALL
-```
-
-Set ownership and permissions, then validate the policy:
-
-```bash
-chown root:root /etc/sudoers.d/ad_linux_admins
-chmod 0440 /etc/sudoers.d/ad_linux_admins
-visudo -c -f /etc/sudoers.d/ad_linux_admins
-```
-
-Verify the effective sudo privileges for an approved test account:
-
-```bash
-sudo -l -U '<ad-test-user>@<ad-domain>'
-```
-
-> **Warning:** Do not use `NOPASSWD` unless explicitly required by approved organizational policy.
-
-## Troubleshooting
-
-| Check | Command |
-|---|---|
-| Review configured realm settings | `realm list` |
-| Re-run AD discovery | <code>realm discover --server-software=active-directory &lt;ad-domain&gt;</code> |
-| Review SSSD service status | `systemctl status sssd --no-pager` |
-| Review realmd logs from the current boot | `journalctl -b -u realmd --no-pager` |
-| Review SSSD logs from the current boot | `journalctl -b -u sssd --no-pager` |
-| Verify time synchronization | `timedatectl status` |
-| Review Chrony synchronization | `chronyc tracking` |
-| Review Chrony time sources | `chronyc sources -v` |
-| Verify an AD user resolves | <code>id '&lt;ad-user&gt;@&lt;ad-domain&gt;'</code> |
-| Review AD connection details | <code>adcli info &lt;ad-domain&gt;</code> |
-
-> **Troubleshooting order:** Verify DNS resolution and time synchronization first, validate required network access, run `realm discover`, verify the join with `realm list`, and finally test user and group resolution with `getent` or `id`.
->
-> **Caution:** Do not delete SSSD cache files as a routine troubleshooting step. Clearing the cache removes cached identity information and can affect offline authentication.
-
-## Remove Domain Membership
-
-Use an approved deprovisioning process before removing a host from AD. Confirm whether the AD computer object must be retained, disabled, moved, or deleted.
-
-```bash
-realm leave --user='<ad-join-user>@<ad-domain>' <ad-domain>
-
-# Confirm the domain is no longer configured
-realm list
-```
-
-## References
-
-| Topic | Reference |
-|---|---|
-| RHEL 8: Connecting to AD using SSSD | [Connecting RHEL systems directly to AD using SSSD](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html/integrating_rhel_systems_directly_with_windows_active_directory/connecting-rhel-systems-directly-to-ad-using-sssd_integrating-rhel-systems-directly-with-active-directory) |
-| RHEL 9: Connecting to AD using SSSD | [Connecting RHEL systems directly to AD using SSSD](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/integrating_rhel_systems_directly_with_windows_active_directory/connecting-rhel-systems-directly-to-ad-using-sssd_integrating-rhel-systems-directly-with-active-directory) |
-| RHEL 10: Connecting to AD using SSSD | [Connecting RHEL systems directly to AD using SSSD](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/connecting-rhel-systems-directly-to-ad-using-sssd) |
-| RHEL 10: Time synchronization | [Configuring time synchronization](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_time_synchronization/index) |
-| Microsoft: DNS resource records | [Manage DNS resource records using DNS Server](https://learn.microsoft.com/en-us/windows-server/networking/dns/manage-resource-records) |
-| Microsoft: `Add-DnsServerResourceRecordA` | [Add-DnsServerResourceRecordA](https://learn.microsoft.com/en-us/powershell/module/dnsserver/add-dnsserverresourcerecorda) |
-| Microsoft: Domain join permissions | [Active Directory domain join permissions](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/active-directory-domain-join-permissions) |
-| Microsoft: AD DS Delegation | [Delegation of Control in AD DS](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/delegation-control-wizard) |
-| `realmd` tool | `man realm` |
-| SSSD AD provider | `man sssd-ad` |
-| SSSD configuration | `man sssd.conf` |
-| `adcli` utility | `man adcli` |
-| Chrony configuration | `man chrony.conf` |
-| Chrony CLI | `man chronyc` |
-| Sudoers policy | `man sudoers` |
+{: .note }
+> This assumes the custom repository is set to **Unprotected** in Satellite. If the repository is protected, pass `--cert /etc/pki/entitlement/<id>.pem --key /etc/pki/entitlement/<id>-key.pem` to `curl`.
