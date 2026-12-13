@@ -540,9 +540,80 @@ systemctl restart sssd
 {: .note }
 > `offline_credentials_expiration = 1` limits cached offline credential validity to 1 day. Make any direct STIG edits to `system-auth` or `password-auth` inside `/etc/authselect/custom/custom-sssd/` and run `authselect apply-changes -b` rather than editing `/etc/pam.d/` directly.
 
-### DoD CA Certificate Bundle (`sssd_auth_ca_db.pem`)
+## Restrict AD Logons
 
-When smart-card/CAC/PIV authentication is enabled, SSSD validates certificates against `/etc/sssd/pki/sssd_auth_ca_db.pem`. If you host the PEM-encoded DoD CA `.p7b` bundle in an unprotected Satellite custom repository, download it, extract the PEM certificates, and set `sssd:sssd` ownership with `0600` permissions:
+By default, `realmd` sets `access_provider = ad`, which permits all domain users to log on. Use `realm permit` to switch `access_provider` to `simple` and restrict interactive logon to approved AD groups or users.
+
+| Task | Command |
+|---|---|
+| Deny all AD logons | `realm deny --all` |
+| Permit one or more AD groups (replaces current list) | `realm permit -g '<ad-group-1>' '<ad-group-2>'` |
+| Permit one or more AD users (replaces current list) | `realm permit '<ad-user-1>@<ad-domain>'` |
+| Verify active login policy | `realm list` |
+
+For users or groups in a **trusted/separate AD domain**, verify resolution with `getent` and add them manually (comma-separated) under the `[domain/<ad-domain>]` section of `/etc/sssd/sssd.conf`:
+
+```ini
+[domain/<ad-domain>]
+access_provider = simple
+simple_allow_groups = Linux Server Admins@addomain.test, Cross Domain Admins@otherdomain.test
+```
+
+```bash
+# Ensure STIG/SSSD-required permissions and SELinux context, then apply changes
+chown root:root /etc/sssd/sssd.conf
+chmod 0600 /etc/sssd/sssd.conf
+restorecon -v /etc/sssd/sssd.conf
+systemctl restart sssd
+```
+
+{: .note }
+> `realm permit` overwrites previous `simple_allow_users` / `simple_allow_groups` entries rather than appending to them. Always include all intended groups or users, or edit `/etc/sssd/sssd.conf` directly.
+
+## AD Sudo Access
+
+Grant sudo privileges to approved AD administrator groups or users through a `/etc/sudoers.d/` drop-in. Use `camelCase` or underscores in the filename (never use periods `.` or a trailing tilde `~`). Group rules must begin with `%`, and both user and group principals should be quoted using the exact `getent` identity format:
+
+```bash
+visudo -f /etc/sudoers.d/ad_admins
+```
+
+```sudoers
+# AD group (preferred)
+"%Linux Server Admins@addomain.test" ALL=(ALL) ALL
+
+# AD user
+"jdoe@addomain.test" ALL=(ALL) ALL
+```
+
+Set ownership, permissions, SELinux context, and validate:
+
+```bash
+chown root:root /etc/sudoers.d/ad_admins
+chmod 0440 /etc/sudoers.d/ad_admins
+restorecon -v /etc/sudoers.d/ad_admins
+visudo -c
+sudo -l -U 'jdoe@addomain.test'
+```
+
+{: .warning }
+> Do not use `NOPASSWD` unless explicitly required by approved organizational policy.
+
+## Smart-Card Authentication (Local vs. SSH)
+
+Choose the configuration path that matches how administrators access the RHEL system:
+
+| Access Model | Required Configuration |
+|---|---|
+| **All smart-card hosts (Local & SSH)** | Install the DoD CA bundle in `/etc/sssd/pki/sssd_auth_ca_db.pem` and configure CRL/OCSP verification in `/etc/sssd/conf.d/certificate_verification.conf`. |
+| **Local console only** | Add the SSSD `certmap` rule in `/etc/sssd/sssd.conf`. |
+| **Managed over SSH** | Publish user certificate to AD, enable SSSD `ssh` service + OpenSSH `AuthorizedKeysCommand`, and configure remote `sudo` over SSH. |
+
+### Shared: DoD CA Bundle and CRL Verification
+
+#### 1. DoD CA Certificate Bundle (`sssd_auth_ca_db.pem`)
+
+SSSD validates smart-card certificates against `/etc/sssd/pki/sssd_auth_ca_db.pem`. If you host the PEM-encoded DoD CA `.p7b` bundle in an unprotected Satellite custom repository, download it, extract the PEM certificates, and set `sssd:sssd` ownership with `0600` permissions:
 
 ```bash
 # Prepare /etc/sssd/pki
@@ -559,12 +630,175 @@ curl -fsSL \
 openssl pkcs7 -in /tmp/dod-ca.p7b -print_certs -out /etc/sssd/pki/sssd_auth_ca_db.pem
 rm -f /tmp/dod-ca.p7b
 
-# Set ownership, permissions, and SELinux context, then restart SSSD
+# Set ownership, permissions, and SELinux context
 chown sssd:sssd /etc/sssd/pki/sssd_auth_ca_db.pem
 chmod 0600 /etc/sssd/pki/sssd_auth_ca_db.pem
 restorecon -RFv /etc/sssd/pki
-systemctl restart sssd
 ```
 
 {: .note }
 > This assumes the custom repository is set to **Unprotected** in Satellite. If the repository is protected, pass `--cert /etc/pki/entitlement/<id>.pem --key /etc/pki/entitlement/<id>-key.pem` to `curl`.
+
+#### 2. CRL Verification (`/etc/sssd/conf.d/certificate_verification.conf`)
+
+Both local and SSH smart-card authentication require CRL/OCSP verification settings. Use `ocsp_dgst=sha512` when CRL/OCSP checks are reachable, or `no_verification` only on disconnected/approved hosts:
+
+```ini
+[sssd]
+certificate_verification = ocsp_dgst=sha512
+# certificate_verification = no_verification
+```
+
+```bash
+chown root:root /etc/sssd/conf.d/certificate_verification.conf
+chmod 0600 /etc/sssd/conf.d/certificate_verification.conf
+restorecon -v /etc/sssd/conf.d/certificate_verification.conf
+systemctl restart sssd
+```
+
+### Path A: Local Console Only
+
+For local/console smart-card authentication without SSH, add a `certmap` rule to `/etc/sssd/sssd.conf`, verify `root:root` / `0600` / `restorecon`, and restart `sssd`:
+
+```ini
+[certmap/<ad-domain>/san_upn_mapping]
+matchrule = <SAN:ntPrincipalName>.*
+maprule = (userPrincipalName={subject_nt_principal})
+domains = <ad-domain>
+priority = 10
+```
+
+This rule matches smart-card certificates whose Subject Alternative Name (SAN) contains an NT Principal Name (`<SAN:ntPrincipalName>.*`), maps that principal to the user's `userPrincipalName` attribute in AD, and scopes the rule to `<ad-domain>` at priority `10`.
+
+### Path B: Managed Over SSH
+
+#### 1. Publish User Certificate to AD
+
+1. Insert the smart card containing the authentication certificate.
+2. Open **ActivClient** and double-click the authentication certificate to view its properties.
+3. Select the **Details** tab and click **Copy to File**.
+4. Export as **DER encoded binary X.509 (`.CER`)**.
+5. Copy the `.cer` file to a network share accessible from a domain controller.
+6. Log into the domain controller and open **Active Directory Users and Computers** (`dsa.msc`).
+7. Locate the user account, open the **Published Certificates** tab, and click **Add from File**.
+8. Select the exported `.cer` file, click **Apply**, and click **OK**.
+9. Wait approximately 15 minutes for AD replication.
+
+#### 2. SSSD `ssh` Service and OpenSSH `AuthorizedKeysCommand`
+
+1. In `/etc/sssd/sssd.conf`, add `ssh` to `services` under `[sssd]`:
+
+   ```ini
+   [sssd]
+   services = nss, pam, ssh
+   ```
+
+   ```bash
+   chown root:root /etc/sssd/sssd.conf
+   chmod 0600 /etc/sssd/sssd.conf
+   restorecon -v /etc/sssd/sssd.conf
+   ```
+
+2. Configure OpenSSH to look up published certificates from SSSD (in `/etc/ssh/sshd_config` or a `/etc/ssh/sshd_config.d/` drop-in):
+
+   ```ini
+   AuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys %u
+   AuthorizedKeysCommandUser nobody
+   ```
+
+   ```bash
+   sshd -t
+   systemctl restart sssd sshd
+   ```
+
+#### 3. Remote `sudo` Authentication Over SSH
+
+| RHEL Release | Mechanism | Notes |
+|---|---|---|
+| **RHEL 8 and RHEL 9** | `pam_ssh_agent_auth` | Uses forwarded SSH agent socket (`SSH_AUTH_SOCK`). |
+| **RHEL 10.3+** | OpenSSH `GSSAPIAllowS4U2Self` + `pam_sss_gss` | `pam_ssh_agent_auth` was removed in RHEL 10; requires `openssh-server-9.9p1-26.el10` / `.el10_3`+ (RHEL 10.2 is not supported). |
+
+**RHEL 8 and RHEL 9 (`pam_ssh_agent_auth`):**
+
+1. Install `pam_ssh_agent_auth` if not already installed: `dnf install -y pam_ssh_agent_auth`.
+2. Create a sudoers drop-in to preserve `SSH_AUTH_SOCK` (`visudo -f /etc/sudoers.d/ssh_agent_sock`):
+
+   ```sudoers
+   Defaults env_keep += "SSH_AUTH_SOCK"
+   ```
+
+   ```bash
+   chown root:root /etc/sudoers.d/ssh_agent_sock
+   chmod 0440 /etc/sudoers.d/ssh_agent_sock
+   restorecon -v /etc/sudoers.d/ssh_agent_sock
+   visudo -c
+   ```
+
+3. Add `pam_ssh_agent_auth.so` as the **first** line of `/etc/pam.d/sudo`:
+
+   ```text
+   auth sufficient pam_ssh_agent_auth.so authorized_keys_command=/usr/bin/sss_ssh_authorizedkeys
+   ```
+
+**RHEL 10.3+ (`GSSAPIAllowS4U2Self` / `pam_sss_gss`):**
+
+Per [Red Hat KB 7148104](https://access.redhat.com/kb/7148104), OpenSSH in RHEL 10.3+ supports S4U2Self protocol transition so `pam_sss_gss` can authenticate `sudo` without `pam_ssh_agent_auth`:
+
+1. Verify `openssh-server` is `9.9p1-26.el10` or `.el10_3`+ (`dnf list --installed openssh-server`).
+2. Add `pam_gssapi_services` under `[pam]` in `/etc/sssd/sssd.conf`:
+
+   ```ini
+   [pam]
+   pam_gssapi_services = sudo, sudo-i
+   ```
+
+3. Enable `with-gssapi` in `authselect`:
+
+   ```bash
+   authselect enable-feature with-gssapi
+   ```
+
+4. Create `/etc/ssh/sshd_config.d/99-s4u2self.conf` (`GSSAPIAllowS4U2Self yes` can be set globally above any `Match` blocks, or scoped to `Match Group` / `Match User` for least privilege):
+
+   ```ini
+   GSSAPIDelegateCredentials no
+   Match User <ad-user>
+       GSSAPIAllowS4U2Self yes
+   ```
+
+   ```bash
+   chown root:root /etc/ssh/sshd_config.d/99-s4u2self.conf
+   chmod 0600 /etc/ssh/sshd_config.d/99-s4u2self.conf
+   restorecon -v /etc/ssh/sshd_config.d/99-s4u2self.conf
+   sshd -t
+   systemctl restart sssd sshd
+   ```
+
+5. Verify from a fresh SSH session using your smart card: run `klist` (confirm a `host/<fqdn>@<REALM>` ticket is cached) and test `sudo -i`.
+
+## Troubleshooting
+
+| Check | Command |
+|---|---|
+| Review configured realm and login policy | `realm list` |
+| Verify machine-account trust with AD | `adcli testjoin` |
+| Check SSSD domain status and active DC | `sssctl domain-status <ad-domain>` |
+| Trace user lookup, PAM, and access checks | `sssctl user-checks '<ad-user>@<ad-domain>'` |
+| Review current-boot SSSD / `realmd` logs | `journalctl -u sssd -b --no-pager -n 100`; `journalctl -u realmd -b --no-pager -n 100` |
+| Verify NTP synchronization | `chronyc sources -v`; `chronyc tracking` |
+| Leave the AD domain (deprovisioning) | `realm leave --user='<join-user>@<JOIN-REALM>' <REALM>` |
+
+{: .warning }
+> Do not delete SSSD cache files (`/var/lib/sss/db/*`) as routine troubleshooting; clearing the cache removes cached offline credentials and identity mappings.
+
+## References
+
+| Topic | Reference |
+|---|---|
+| RHEL 10: Connecting directly to AD using SSSD | [Connecting RHEL systems directly to AD using SSSD](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/connecting-rhel-systems-directly-to-ad-using-sssd) |
+| RHEL 9: Connecting directly to AD using SSSD | [Connecting RHEL systems directly to AD using SSSD](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/integrating_rhel_systems_directly_with_windows_active_directory/connecting-rhel-systems-directly-to-ad-using-sssd_integrating-rhel-systems-directly-with-active-directory) |
+| RHEL 8: Connecting directly to AD using SSSD | [Connecting RHEL systems directly to AD using SSSD](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html/integrating_rhel_systems_directly_with_windows_active_directory/connecting-rhel-systems-directly-to-ad-using-sssd_integrating-rhel-systems-directly-with-active-directory) |
+| RHEL 10.3+: Remote `sudo` without `pam_ssh_agent_auth` | [Red Hat KB 7148104](https://access.redhat.com/kb/7148104) |
+| `realmd` & `adcli` | `man realm`; `man adcli` |
+| SSSD configuration, AD provider, & `sssctl` | `man sssd.conf`; `man sssd-ad`; `man sssctl` |
+| `authselect` & sudoers | `man authselect`; `man sudoers`; `man visudo` |
