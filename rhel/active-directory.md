@@ -1404,9 +1404,116 @@ journalctl -t adcli -b --no-pager
 - **Certificate validation:** SSSD applies the configured CA trust and certificate-verification rules before it returns a derived SSH key.
 - **Revocation enforcement:** CRL and OCSP behavior depends on the configured SSSD verification policy and on availability and freshness of the required revocation services. Do not describe revocation as instantaneous.
 - **Separate authorization controls:** Possession of a valid smart card does not independently grant SSH access or sudo privileges. Access is also controlled by SSSD access rules, `realm permit`, AD group membership, PAM configuration, and sudoers policy.
-```
 
 ---
+
+## Cleanup of One-Time Setup Files
+
+After domain membership, SSSD, smart-card authentication, and sudo access have been verified, remove one-time setup scripts and temporary files created during this runbook. Retain only files needed for recurring validation, approved recovery procedures, or local operational requirements.
+
+{: .warning }
+> Do not remove active configuration files, Kerberos keytabs, SSSD caches, the custom `authselect` profile, sudoers drop-ins, SSH configuration, or the SSSD CA trust bundle as part of routine cleanup.
+
+### Files Created by This Runbook
+
+| File | Purpose | Cleanup Recommendation |
+|---|---|---|
+| `/root/.ad-env` | Stores the target AD domain for use by the scripts. | Remove after setup if no retained script needs it; retained scripts prompt for the domain when it is absent. |
+| `/root/install-ad-packages.sh` | Installs required packages and enables `oddjobd`. | Remove after successful package installation. |
+| `/root/verify-fips-ad-support.sh` | Verifies FIPS mode and the `AD-SUPPORT` crypto-policy sub-policy. | Remove after validation, or retain as an approved periodic compliance check. |
+| `/root/configure-hostname.sh` | Validates or sets the static FQDN. | Remove after hostname configuration is complete. |
+| `/root/verify-ad-ports.sh` | Discovers AD domain controllers and tests required outbound connectivity. | **Optional retention:** Keep for recurring DNS, firewall, and domain-controller connectivity troubleshooting. |
+| `/root/configure-chrony.sh` | Configures Chrony to use discovered domain controllers. | Remove after time synchronization is configured and verified. |
+| `/root/ad-join.sh` | Discovers and joins the AD domain. | Remove after successful domain membership verification. |
+| `/root/sssd.conf.bak` | Backup created during the broken-trust rejoin procedure. | Remove only after the host is stable and the active SSSD configuration has been verified. |
+| `/tmp/dod-ca.p7b` | Temporary downloaded CA bundle. | The certificate-bundle procedure removes this file automatically; verify that no copy remains. |
+| `/etc/chrony.conf.bak.<timestamp>` | Timestamped backup created before Chrony configuration changes. | Retain at least one known-good backup or archive it according to local configuration-management policy. |
+
+### Review Files Before Cleanup
+
+Run the following from the root shell to review the files that may be removed:
+
+```bash
+for file in \
+    /root/.ad-env \
+    /root/install-ad-packages.sh \
+    /root/verify-fips-ad-support.sh \
+    /root/configure-hostname.sh \
+    /root/verify-ad-ports.sh \
+    /root/configure-chrony.sh \
+    /root/ad-join.sh \
+    /root/sssd.conf.bak \
+    /tmp/dod-ca.p7b
+do
+    [[ -e "$file" ]] && ls -lZ "$file"
+done
+
+find /etc -maxdepth 1 -type f -name 'chrony.conf.bak.*' -printf '%TY-%Tm-%Td %TT %p\n' | sort
+```
+
+### Retain the AD Port-Verification Script (Optional)
+
+Retain `/root/verify-ad-ports.sh` when administrators need a repeatable method to verify AD SRV records and required outbound DNS, Kerberos, LDAP, NTP, LDAPS, and Global Catalog connectivity.
+
+Restrict the retained script to root:
+
+```bash
+chown root:root /root/verify-ad-ports.sh
+chmod 0700 /root/verify-ad-ports.sh
+restorecon -v /root/verify-ad-ports.sh
+```
+
+The retained script can run without `/root/.ad-env`; it prompts for the AD domain if `AD_DOMAIN` is not already set.
+
+### Remove One-Time Setup Files
+
+The following command removes the one-time setup scripts and temporary certificate bundle while retaining `/root/verify-ad-ports.sh` and `/etc/chrony.conf.bak.<timestamp>` files:
+
+```bash
+rm -f -- \
+    /root/install-ad-packages.sh \
+    /root/verify-fips-ad-support.sh \
+    /root/configure-hostname.sh \
+    /root/configure-chrony.sh \
+    /root/ad-join.sh \
+    /tmp/dod-ca.p7b
+```
+
+Remove the saved AD domain environment file only if it is no longer needed by retained scripts:
+
+```bash
+rm -f -- /root/.ad-env
+```
+
+Remove the rejoin backup only after confirming that the active `/etc/sssd/sssd.conf` is correct, SSSD is healthy, and domain authentication is working:
+
+```bash
+rm -f -- /root/sssd.conf.bak
+```
+
+Review Chrony backups before removing any of them. Remove only a specifically identified obsolete backup:
+
+```bash
+rm -i -- /etc/chrony.conf.bak.<timestamp>
+```
+
+### Files to Retain
+
+Keep the following files and directories in place because they are active configuration, authentication, or security-control components:
+
+- `/etc/krb5.keytab`
+- `/etc/sssd/sssd.conf`
+- `/etc/sssd/conf.d/`
+- `/etc/sssd/pki/sssd_auth_ca_db.pem`
+- `/etc/authselect/custom/custom-sssd/`
+- `/etc/sudoers.d/ad_admins`
+- `/etc/sudoers.d/ssh_agent_sock` when using RHEL 8 or RHEL 9 remote smart-card `sudo`
+- `/etc/ssh/sshd_config` and applicable `/etc/ssh/sshd_config.d/` drop-ins
+- `/etc/chrony.conf`
+- `/var/lib/sss/`
+
+{: .warning }
+> Do not delete `/var/lib/sss/db/*` or `/var/lib/sss/mc/*` as routine cleanup. Those files contain SSSD identity mappings and cached credentials. Use `sss_cache -E` when an AD identity refresh is required.
 
 ## References
 
