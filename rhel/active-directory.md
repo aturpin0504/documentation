@@ -711,9 +711,9 @@ realm list
 {: .warning }
 > Do not place passwords on the command line, in scripts, or in shell history. `realm join` prompts interactively for the join account password.
 
-## STIG `authselect` and SSSD Configuration
+## STIG `authselect` Configuration
 
-After joining the domain, `realmd` selects the default `sssd` profile. In a STIG environment, switch to a custom `authselect` profile (`custom/custom-sssd`) so PAM template edits persist, enable required security features, and configure SSSD's `[pam]` section.
+After joining the domain, `realmd` selects the default `sssd` profile. In a STIG environment, switch to a custom `authselect` profile (`custom/custom-sssd`) so PAM template edits persist and required security features are enabled.
 
 ### Custom `authselect` Profile and Features
 
@@ -743,10 +743,13 @@ authselect select custom/custom-sssd with-mkhomedir without-nullok with-faillock
 authselect check
 ```
 
-### DoD CA Bundle and CRL Verification (Smart Cards)
+## Smart-Card Authentication
 
-{: .note }
-> Complete this section if smart-card/CAC authentication is used (common in DoD environments). File ownership, permissions, and `sssd` restart are handled in the next section based on whether SSSD runs as `sssd` or `root`.
+Complete this section if smart-card/CAC authentication is used (common in DoD environments). If smart-card authentication is not required, skip ahead to [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](https://aturpin0504.github.io/documentation/rhel/active-directory/#sssd-configuration-etcsssdsssdconf-and-realm-permit).
+
+### DoD CA Bundle and CRL Verification
+
+File ownership, permissions, and `sssd` restart are handled in [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](https://aturpin0504.github.io/documentation/rhel/active-directory/#sssd-configuration-etcsssdsssdconf-and-realm-permit) based on whether SSSD runs as `sssd` or `root`.
 
 #### 1. DoD CA Certificate Bundle (`sssd_auth_ca_db.pem`)
 
@@ -785,13 +788,13 @@ certificate_verification = ocsp_dgst=sha512
 # certificate_verification = no_verification
 ```
 
-### Smart-Card Authentication (Local vs. SSH)
+### Authentication (Local vs. SSH)
 
 Choose the configuration path that matches how administrators access the RHEL system:
 
 | Access Model | Required Configuration |
 |---|---|
-| **All smart-card hosts (Local & SSH)** | Complete **DoD CA Bundle and CRL Verification (Smart Cards)** above (`/etc/sssd/pki/sssd_auth_ca_db.pem` and `/etc/sssd/conf.d/certificate_verification.conf`). |
+| **All smart-card hosts (Local & SSH)** | Complete **DoD CA Bundle and CRL Verification** above (`/etc/sssd/pki/sssd_auth_ca_db.pem` and `/etc/sssd/conf.d/certificate_verification.conf`). |
 | **Local console only** | Add the SSSD `certmap` rule in `/etc/sssd/sssd.conf`. |
 | **Managed over SSH** | Publish user certificate to AD, enable SSSD `ssh` service + OpenSSH `AuthorizedKeysCommand`, and configure remote `sudo` over SSH. |
 
@@ -909,9 +912,9 @@ Per [Red Hat KB 7148104](https://access.redhat.com/kb/7148104), OpenSSH in RHEL 
 
 5. Verify from a fresh SSH session using your smart card: run `klist` (confirm a `host/<fqdn>@<REALM>` ticket is cached) and test `sudo -i`.
 
-### SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`
+## SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`
 
-#### 1. Restrict AD Logons (`realm permit`)
+### 1. Restrict AD Logons (`realm permit`)
 
 By default, `realmd` sets `access_provider = ad`, which permits all domain users to log on. Use `realm permit` first to switch `access_provider` to `simple` and restrict interactive logon to approved AD groups or users:
 
@@ -934,7 +937,7 @@ simple_allow_groups = Linux Server Admins@addomain.test, Cross Domain Admins@oth
 {: .note }
 > Separate multiple entries with a **space** on the `realm permit` command line (for example, `realm permit -g 'Group One@addomain.test' 'Group Two@addomain.test'`), and with a **comma** when editing `simple_allow_users` or `simple_allow_groups` directly in `/etc/sssd/sssd.conf`.
 
-#### 2. Standard `/etc/sssd/sssd.conf` Reference
+### 2. Standard `/etc/sssd/sssd.conf` Reference
 
 After running `realm permit` and applying the `[pam]`, `[sssd]`, and smart-card settings, a standard `/etc/sssd/sssd.conf` looks similar to the following:
 
@@ -971,14 +974,14 @@ access_provider = simple
 # Path A (Local Console Only) appends the [certmap/domain.local/san_upn_mapping] section below
 ```
 
-#### 3. Configure `[sssd]` Service User and Permissions
+### 3. Configure `[sssd]` Service User and Permissions
 
 - `sssd` starts as `root` and reads `/etc/sssd/sssd.conf` and `/etc/sssd/conf.d/*.conf` before dropping privileges.
 - When `user = sssd` is set in `[sssd]` (the RHEL 9/10 default), `sssd` drops to the `sssd` user **before** reading `/etc/sssd/pki/sssd_auth_ca_db.pem` and `/etc/krb5.keytab`.
 - Because `realmd`/`adcli` creates `/etc/krb5.keytab` owned by `root:root` (`0600`), running as `sssd` causes keytab read errors unless group ownership and permissions grant `sssd` read access.
 - Run `systemctl status sssd` to inspect the UID and GID of each `sssd` subprocess, then choose **Option A** (`sssd` user) or **Option B** (`root`) below, add the STIG `[pam]` settings, and apply the matching permissions:
 
-##### Option A: Run SSSD as `sssd` (Default / Least Privilege)
+#### Option A: Run SSSD as `sssd` (Default / Least Privilege)
 
 Keep `user = sssd` in `[sssd]` and add the `[pam]` settings in `/etc/sssd/sssd.conf`:
 
@@ -1006,7 +1009,7 @@ restorecon -v /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab /etc/
 systemctl restart sssd
 ```
 
-##### Option B: Run SSSD as `root`
+#### Option B: Run SSSD as `root`
 
 Remove `user = sssd` from `[sssd]` and add the `[pam]` settings in `/etc/sssd/sssd.conf`:
 
