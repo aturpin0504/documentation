@@ -819,14 +819,28 @@ certificate_verification = ocsp_dgst=sha512
 # certificate_verification = no_verification
 ```
 
-To test whether CRL/OCSP endpoints are actually reachable over HTTP (avoid `nc -zvw 5 <host> 80`, which only tests the TCP handshake and can give false positives):
+To verify revocation-service availability, test an actual CRL download and confirm that the OCSP endpoint returns an HTTP response. A direct HTTP check of an OCSP URL confirms only basic network reachability; it does not prove that the responder can process an OCSP status request. Validate functional OCSP behavior through SSSD after publishing a user certificate to AD.
 
 ```bash
-# Test CRL download (expects HTTP 2xx)
-curl -fsIL <crl-url> -o /dev/null && echo "[OK] CRL reachable"
+# Test actual CRL retrieval. Downloads the CRL body and fails on HTTP errors.
+curl --fail --silent --show-error --location \
+  --connect-timeout 5 --max-time 30 \
+  --output /dev/null \
+  '<crl-url>' && echo "[OK] CRL downloaded"
 
-# Test OCSP HTTP endpoint response
-curl -sI <ocsp-url>
+# Test basic OCSP HTTP endpoint reachability only.
+# A non-000 HTTP code confirms an HTTP response, but does not validate OCSP processing.
+ocsp_status=$(
+  curl --silent --show-error --location \
+    --connect-timeout 5 --max-time 30 \
+    --output /dev/null --write-out '%{http_code}' \
+    '<ocsp-url>'
+) || {
+  echo "[FAIL] Could not connect to the OCSP endpoint."
+  exit 1
+}
+
+echo "[INFO] OCSP endpoint returned HTTP ${ocsp_status}."
 ```
 
 ### Authentication (Local vs. SSH)
@@ -1228,6 +1242,172 @@ Use this recovery procedure when the host’s AD trust or keytab can no longer b
 {: .note }
 > As noted in [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](https://aturpin0504.github.io/documentation/rhel/active-directory/#sssd-configuration-etcsssdsssdconf-and-realm-permit), omit `/etc/sssd/conf.d/*.conf` and `/etc/sssd/pki/sssd_auth_ca_db.pem` from the permission commands above if smart-card authentication is not used.
 
+## Smart-Card SSH Authentication and Keytab Renewal
+
+This section explains how remote smart-card SSH authentication works on hosts configured for **Path B: Managed Over SSH**, including the role of OpenSSH, SSSD, Active Directory (AD), the host Kerberos keytab, and SSH agent forwarding.
+
+{: .note }
+> This section describes smart-card-backed SSH public-key authentication. It does not replace the separate `certmap`, PAM, and `authselect` configuration required for physical-console smart-card authentication.
+
+### Authentication Components
+
+| Component | Role in the Authentication Flow |
+|---|---|
+| **Smart card** | Stores the user’s private key and public X.509 certificate. The private key remains on the physical card. |
+| **Smart-card reader and middleware** | Allow the SSH client or SSH agent on the user’s workstation to request signatures from the smart card. |
+| **SSH client / SecureCRT** | Initiates the SSH connection, offers available public keys, and sends smart-card signature requests to the local client agent. |
+| **OpenSSH server (`sshd`)** | Requests authorized keys for the user, verifies the authentication signature, and establishes the SSH session. |
+| **`sss_ssh_authorizedkeys`** | OpenSSH helper that requests the user’s authorized SSH keys from SSSD. |
+| **SSSD SSH responder** | Retrieves user identity and certificate data from AD, validates the certificate according to SSSD policy, and derives an OpenSSH public key from a valid X.509 certificate. |
+| **Active Directory** | Stores user identities, group membership, published public certificates, and the computer account used by the RHEL host. |
+| **`/etc/krb5.keytab`** | Stores host Kerberos keys that allow the joined RHEL host to authenticate to AD as its computer account. |
+| **`/etc/sssd/pki/sssd_auth_ca_db.pem`** | Stores the approved CA certificates used by SSSD to validate the smart-card certificate trust chain. |
+
+### Certificate Source and Authorized-Key Derivation
+
+The **Publish User Certificate to AD** procedure places the user’s public smart-card X.509 certificate on the user’s AD account. With the SSSD AD provider, `ldap_user_certificate` normally defaults to `userCertificate;binary`, so a standard AD deployment does not normally require a separate certificate-attribute setting in `/etc/sssd/sssd.conf`.
+
+When OpenSSH needs to authenticate an AD user, it runs the configured `AuthorizedKeysCommand`:
+
+```text
+/usr/bin/sss_ssh_authorizedkeys <ad-user>@<ad-domain>
+```
+
+The helper queries SSSD’s SSH responder. SSSD retrieves the user’s AD identity and published certificate data, applies the configured certificate-validation policy, and derives an OpenSSH-format public key from a valid certificate. The resulting key may begin with `ssh-rsa`, `ecdsa-sha2-*`, or another OpenSSH key type supported by the certificate and SSH configuration.
+
+{: .note }
+> The certificate stored in AD is public information. It allows SSSD to derive an authorized OpenSSH public key, but it does not allow authentication by itself. Successful authentication still requires the matching private key on the user’s physical smart card.
+
+### End-to-End SSH Authentication Flow
+
+1. **User starts the connection.**  
+   The user connects to the RHEL host with SecureCRT or another SSH client configured to use the locally connected smart card or SSH agent.
+
+2. **OpenSSH requests authorized keys.**  
+   The RHEL host’s SSH daemon (`sshd`) invokes `sss_ssh_authorizedkeys` as the configured unprivileged account, normally `nobody`.
+
+3. **SSSD retrieves AD information.**  
+   The helper contacts the SSSD SSH responder. SSSD uses the RHEL host’s AD trust and host Kerberos keytab to retrieve the user’s identity data and published public certificate from AD.
+
+4. **SSSD validates the certificate.**  
+   SSSD evaluates the certificate against the configured CA trust bundle and certificate-verification policy. Depending on the configured policy, this can include certificate validity dates and CRL and/or OCSP revocation checking.
+
+5. **SSSD derives an OpenSSH public key.**  
+   If the certificate meets the configured validation requirements, SSSD derives an OpenSSH-format public key from the certificate and returns it to `sshd`.
+
+6. **The SSH client offers a matching key.**  
+   The SSH client offers its available public identities. If the offered public key matches the authorized key returned by SSSD, `sshd` requests an authentication signature.
+
+7. **The smart card signs the request.**  
+   The SSH client or local SSH agent sends the signature request to the locally connected smart card. The smart card uses its private key to create the signature without exporting the private key.
+
+8. **OpenSSH verifies the signature.**  
+   The RHEL host verifies the signature using the authorized public key returned by SSSD. If the signature is valid, OpenSSH completes the login subject to SSSD access rules, `realm permit` policy, PAM controls, and other applicable host controls.
+
+{: .note }
+> The RHEL host never receives the smart-card private key or PIN. The PIN is entered only into the client-side smart-card workflow, according to the card, middleware, SSH client, and organizational policy.
+
+### Smart-Card PIN Behavior
+
+The user may be prompted for the smart-card PIN when SecureCRT, the local SSH agent, or smart-card middleware first needs to use the private key. After the initial PIN entry, the local client-side agent or middleware can retain authorization to use the smart card for later signature requests during the active session.
+
+This behavior explains why a user can commonly authenticate to the first RHEL host, perform an approved SSH hop, or run the configured smart-card-backed `sudo` workflow without being prompted for the PIN again.
+
+A new prompt can occur when any of the following happens:
+
+- The SSH client, SSH agent, or smart-card middleware restarts.
+- The smart card is removed, reset, or reinserted.
+- The workstation locks or the smart-card authorization cache expires.
+- The smart card, middleware, or organizational policy requires additional PIN entry.
+- The user initiates a new session without a previously authorized local agent.
+
+### SSH Agent Forwarding for Approved Multi-Hop Access
+
+SSH agent forwarding allows a user connected to **Server A** to use the smart card that remains physically connected to the user’s workstation when authenticating to **Server B**.
+
+1. The user establishes an SSH session from the workstation to Server A with agent forwarding enabled.
+2. The SSH client exposes a temporary forwarded agent socket on Server A through the `SSH_AUTH_SOCK` environment variable.
+3. The user starts an SSH connection from Server A to Server B.
+4. Server B performs its own SSSD authorized-key lookup and requests a signature for the user’s matching public key.
+5. The SSH client running on Server A sends that signature request through the forwarded agent socket to the user’s local SSH agent and smart card.
+6. The smart card produces the signature, and Server B verifies it before granting access.
+
+{: .warning }
+> Enable SSH agent forwarding only to approved, trusted hosts. A process that can access a forwarded agent socket may be able to request signatures from the user’s SSH agent while the forwarded session remains active. Follow organizational policy for jump hosts, agent forwarding, session management, and privileged administration.
+
+### Smart-Card-Backed sudo Authentication
+
+On RHEL 8 and RHEL 9, `pam_ssh_agent_auth` can use the forwarded SSH agent socket to authenticate an authorized user for `sudo`. The sudoers `env_keep` setting preserves `SSH_AUTH_SOCK`, and the PAM module uses `sss_ssh_authorizedkeys` to retrieve the user’s authorized public key through SSSD.
+
+On supported RHEL 10.3+ configurations, the documented GSSAPI/S4U2Self and `pam_sss_gss` workflow replaces `pam_ssh_agent_auth`.
+
+{: .note }
+> The SSH authentication flow establishes the user’s identity. Sudo authorization remains separate and is controlled by the applicable `/etc/sudoers.d/` rules, PAM configuration, SSSD policy, and organizational privileged-access requirements.
+
+### Automatic Host Keytab Renewal
+
+SSSD maintains the AD computer-account password and `/etc/krb5.keytab` through its AD-provider background renewal process. SSSD invokes `adcli` to evaluate whether the machine-account password is old enough to require rotation.
+
+With the default configuration:
+
+- SSSD periodically checks whether renewal is required.
+- The normal machine-account password/keytab renewal threshold is 30 days.
+- When the threshold is reached, SSSD uses `adcli` to update the AD computer-account password and the local `/etc/krb5.keytab`.
+- Routine `adcli` log entries can represent an eligibility or trust check and do not necessarily indicate that the keytab was changed.
+
+The `ad_maximum_machine_account_password_age` setting controls the machine-account password age threshold:
+
+```ini
+[domain/<ad-domain>]
+# Default behavior is normally 30 days when unset.
+# ad_maximum_machine_account_password_age = 30
+```
+
+The `ad_maximum_machine_account_password_age` setting is a local SSSD control that determines when the RHEL host automatically rotates its AD machine-account password and updates `/etc/krb5.keytab`. When unset, SSSD normally uses the default 30-day renewal threshold.
+
+Setting `ad_maximum_machine_account_password_age = 0` disables SSSD automatic host-keytab renewal. It does not immediately invalidate the existing keytab or cause AD to expire the computer account; however, the host will retain the same machine-account password until an administrator or another approved process changes it. Do not disable automatic renewal unless required and approved by organizational policy.
+
+### Verify Keytab Maintenance and Smart-Card Key Retrieval
+
+Run the following commands from the root shell.
+
+```bash
+# Display any locally configured machine-account renewal settings.
+grep -RnsE '^[[:space:]]*(ad_maximum_machine_account_password_age|ad_machine_account_password_renewal_opts)[[:space:]]*=' \
+  /etc/sssd/sssd.conf /etc/sssd/conf.d 2>/dev/null
+
+# Verify current machine-account trust without forcing password rotation.
+adcli testjoin
+
+# Review keytab principals, key version numbers, and encryption types.
+klist -kte /etc/krb5.keytab
+
+# Show the keytab modification time.
+stat -c '%y %n' /etc/krb5.keytab
+
+# Verify that OpenSSH can retrieve the AD user's derived public key through SSSD.
+runuser -u nobody -- /usr/bin/sss_ssh_authorizedkeys <ad-user>@<ad-domain>
+
+# Review current-boot SSSD and adcli messages relevant to host keytab maintenance.
+journalctl -u sssd -b --no-pager | grep -Ei 'adcli|machine account|password renewal|keytab'
+journalctl -t adcli -b --no-pager
+```
+
+{: .note }
+> A successful `adcli testjoin` confirms the current machine-account trust. A changed `/etc/krb5.keytab` modification time or KVNO indicates that the keytab was rewritten. Do not run `adcli update --computer-password-lifetime=0` as a routine validation step because it forces machine-account password rotation while trust is still valid.
+
+### Security and Audit Considerations
+
+- **Private-key protection:** The smart-card private key remains on the physical card and is not copied to AD, the RHEL host, the SSH agent socket, or SSSD.
+- **PIN protection:** The smart-card PIN is processed by the client-side smart-card workflow and is not sent to the RHEL host.
+- **Central certificate management:** AD stores the public certificate that SSSD uses to derive the user’s authorized SSH public key.
+- **Certificate validation:** SSSD applies the configured CA trust and certificate-verification rules before it returns a derived SSH key.
+- **Revocation enforcement:** CRL and OCSP behavior depends on the configured SSSD verification policy and on availability and freshness of the required revocation services. Do not describe revocation as instantaneous.
+- **Separate authorization controls:** Possession of a valid smart card does not independently grant SSH access or sudo privileges. Access is also controlled by SSSD access rules, `realm permit`, AD group membership, PAM configuration, and sudoers policy.
+```
+
+---
+
 ## References
 
 | Topic | Reference |
@@ -1239,3 +1419,6 @@ Use this recovery procedure when the host’s AD trust or keytab can no longer b
 | `realmd` & `adcli` | `man realm`; `man adcli` |
 | SSSD configuration, AD provider, & `sssctl` | `man sssd.conf`; `man sssd-ad`; `man sssctl` |
 | `authselect` & sudoers | `man authselect`; `man sudoers`; `man visudo` |
+| SSSD automatic machine-account password and host-keytab renewal | [Managing direct connections to AD](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/integrating_rhel_systems_directly_with_windows_active_directory/managing-direct-connections-to-ad) |
+| Smart-card authentication and remote sudo through an SSH agent | [Managing Smart Card Authentication in RHEL](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_smart_card_authentication) |
+| SSSD SSH authorized-key helper | `man sss_ssh_authorizedkeys`; `man sssd.conf`; `man sssd-ad` |
