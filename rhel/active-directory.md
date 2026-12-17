@@ -96,85 +96,102 @@ Run the following PowerShell script with the `ActiveDirectory` module to verify 
 ```powershell
 Import-Module ActiveDirectory
 
-# Set these values for the target environment
-$TargetOU       = "<TARGET-OU-DN>"                  # e.g., "OU=Linux,OU=Servers,DC=child,DC=example,DC=com"
-$TargetDomainDC = $env:COMPUTERNAME                 # DC in the target OU's domain
-$JoinAccount    = "<AD-JOIN-ACCOUNT>@<DOMAIN-FQDN>" # Omit @<DOMAIN-FQDN> if in the same domain as $TargetDomainDC
+# ==============================================================================
+# CONFIGURATION: Customize these two parameters for your target environment
+# ==============================================================================
+$TargetOU    = 'CN=Computers,DC=subdomain,DC=domain,DC=local'
+$JoinAccount = 'SVC-AD-Join@domain.local'
 
-if ($JoinAccount -match '^([^@]+)@([^@]+)$') {
-    $joinUser   = $Matches[1]
-    $joinServer = $Matches[2]
-}
-else {
-    $joinUser   = $JoinAccount
-    $joinServer = $TargetDomainDC
-}
+$TargetDomainDC = $env:COMPUTERNAME  # Resolves automatically to the local DC hosting the script
 
-$rootDse = Get-ADRootDSE -Server $TargetDomainDC
+# --- 1. RESOLVE USER & GROUP SIDs ---
+# Extracts the username, gets their SID, and retrieves SIDs for all groups they belong to.
+$joinUser, $joinServer = $JoinAccount -split '@'
+if (-not $joinServer) { $joinServer = $TargetDomainDC }
+
 $account = Get-ADUser -Identity $joinUser -Server $joinServer -Properties SID
-$sid     = $account.SID.Value
+$userSid = $account.SID.Value
 
-# Look up schemaIDGUID for a class or attribute
-function Get-SchemaGuid {
-    param([string]$LdapName)
-    $obj = Get-ADObject -Server $TargetDomainDC `
-        -SearchBase $rootDse.schemaNamingContext `
-        -LDAPFilter "(lDAPDisplayName=$LdapName)" `
-        -Properties schemaIDGUID
-    if (-not $obj) { throw "Schema object not found: $LdapName" }
-    [Guid]$obj.schemaIDGUID
+$userEntry = [ADSI]"LDAP://$joinServer/$($account.DistinguishedName)"
+$userEntry.RefreshCache(@("tokenGroups"))
+$tokenGroupSIDs = @($userEntry.Properties["tokenGroups"] | ForEach-Object { 
+    (New-Object System.Security.Principal.SecurityIdentifier($_, 0)).Value 
+})
+$allEffectiveSIDs = @($userSid) + $tokenGroupSIDs + @('S-1-5-11')
+
+# --- 2. RESOLVE SCHEMA GUIDS (BULK LDAP QUERIES) ---
+# Performs high-efficiency bulk queries to map Active Directory display names to their Schema GUIDs.
+$rootDse = Get-ADRootDSE -Server $TargetDomainDC
+$configurationNamingContext = $rootDse.configurationNamingContext
+
+$computerGuid = [Guid](Get-ADObject -Server $TargetDomainDC -SearchBase $rootDse.schemaNamingContext -LDAPFilter "(lDAPDisplayName=computer)" -Properties schemaIDGUID).schemaIDGUID
+
+$extendedRightNames = 'User-Force-Change-Password', 'User-Account-Restrictions', 'DNS-Host-Name-Attributes', 'Validated-DNS-Host-Name', 'Validated-SPN'
+$filterParts = ($extendedRightNames | ForEach-Object { "(name=$_)" }) -join ""
+$extendedRightsFilter = "(|$filterParts)"
+$extendedRightsMap = @{}
+Get-ADObject -Server $TargetDomainDC -SearchBase "CN=Extended-Rights,$configurationNamingContext" -LDAPFilter $extendedRightsFilter -Properties rightsGuid | ForEach-Object {
+    $extendedRightsMap[$_.Name] = [Guid]$_.rightsGuid
 }
 
-# Look up rightsGuid for an extended right, property set, or validated write
-function Get-ExtendedRightGuid {
-    param([string]$Name)
-    $obj = Get-ADObject -Server $TargetDomainDC `
-        -SearchBase "CN=Extended-Rights,$($rootDse.configurationNamingContext)" `
-        -LDAPFilter "(name=$Name)" `
-        -Properties rightsGuid
-    if (-not $obj) { throw "Extended right not found: $Name" }
-    [Guid]$obj.rightsGuid
+$attributes = @("dNSHostName", "msDS-AdditionalSamAccountName", "msDS-SupportedEncryptionTypes", "operatingSystem", "operatingSystemVersion", "operatingSystemServicePack", "servicePrincipalName", "userAccountControl", "userPrincipalName")
+$attrFilterParts = ($attributes | ForEach-Object { "(lDAPDisplayName=$_)" }) -join ""
+$attributeFilter = "(|$attrFilterParts)"
+$attributeGuidMap = @{}
+Get-ADObject -Server $TargetDomainDC -SearchBase $rootDse.schemaNamingContext -LDAPFilter $attributeFilter -Properties schemaIDGUID, lDAPDisplayName | ForEach-Object {
+    if ($_.lDAPDisplayName) {
+        $attributeGuidMap[$_.lDAPDisplayName] = [Guid]$_.schemaIDGUID
+    }
 }
 
-$computerGuid = Get-SchemaGuid "computer"
-
-# Define required checks: Label, Right, ObjectType GUID, Expected Inheritance, Expected InheritedObjectType
+# --- 3. BUILD CHECKLIST OF REQUIRED PERMISSIONS ---
+# Establishes an array containing the exact permissions, rights, and GUIDs we want to verify.
 $checks = @(
-    @{ Name = "Create Computer objects";          Right = "CreateChild";   ObjectType = $computerGuid;                                          Inheritance = "All|None";        InheritedType = [Guid]::Empty }
-    @{ Name = "Reset password";                   Right = "ExtendedRight"; ObjectType = (Get-ExtendedRightGuid "User-Force-Change-Password"); Inheritance = "Descendents|All"; InheritedType = $computerGuid }
-    @{ Name = "Read Account Restrictions";        Right = "ReadProperty";  ObjectType = (Get-ExtendedRightGuid "User-Account-Restrictions");  Inheritance = "Descendents|All"; InheritedType = $computerGuid }
-    @{ Name = "Write Account Restrictions";       Right = "WriteProperty"; ObjectType = (Get-ExtendedRightGuid "User-Account-Restrictions");  Inheritance = "Descendents|All"; InheritedType = $computerGuid }
-    @{ Name = "Read DNS host name attributes";    Right = "ReadProperty";  ObjectType = (Get-ExtendedRightGuid "DNS-Host-Name-Attributes");   Inheritance = "Descendents|All"; InheritedType = $computerGuid }
-    @{ Name = "Write DNS host name attributes";   Right = "WriteProperty"; ObjectType = (Get-ExtendedRightGuid "DNS-Host-Name-Attributes");   Inheritance = "Descendents|All"; InheritedType = $computerGuid }
-    @{ Name = "Validated write to DNS host name"; Right = "Self";          ObjectType = (Get-ExtendedRightGuid "Validated-DNS-Host-Name");    Inheritance = "Descendents|All"; InheritedType = $computerGuid }
-    @{ Name = "Validated write to SPN";           Right = "Self";          ObjectType = (Get-ExtendedRightGuid "Validated-SPN");              Inheritance = "Descendents|All"; InheritedType = $computerGuid }
-)
-
-$attributes = @(
-    "dNSHostName",
-    "msDS-AdditionalSamAccountName",
-    "msDS-SupportedEncryptionTypes",
-    "operatingSystem",
-    "operatingSystemVersion",
-    "operatingSystemServicePack",
-    "servicePrincipalName",
-    "userAccountControl",
-    "userPrincipalName"
+    @{ Name = "Create Computer objects";          Right = "CreateChild";   ObjectType = $computerGuid;                                       Inheritance = "All|None";        InheritedType = [Guid]::Empty }
+    @{ Name = "Reset password";                   Right = "ExtendedRight"; ObjectType = $extendedRightsMap['User-Force-Change-Password'];    Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Read Account Restrictions";        Right = "ReadProperty";  ObjectType = $extendedRightsMap['User-Account-Restrictions'];    Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Write Account Restrictions";       Right = "WriteProperty"; ObjectType = $extendedRightsMap['User-Account-Restrictions'];    Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Read DNS host name attributes";    Right = "ReadProperty";  ObjectType = $extendedRightsMap['DNS-Host-Name-Attributes'];      Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Write DNS host name attributes";   Right = "WriteProperty"; ObjectType = $extendedRightsMap['DNS-Host-Name-Attributes'];      Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Validated write to DNS host name"; Right = "Self";          ObjectType = $extendedRightsMap['Validated-DNS-Host-Name'];       Inheritance = "Descendents|All"; InheritedType = $computerGuid }
+    @{ Name = "Validated write to SPN";           Right = "Self";          ObjectType = $extendedRightsMap['Validated-SPN'];                 Inheritance = "Descendents|All"; InheritedType = $computerGuid }
 )
 
 foreach ($attr in $attributes) {
-    $guid = Get-SchemaGuid $attr
+    $guid = $attributeGuidMap[$attr]
     $checks += @{ Name = "Read $attr";  Right = "ReadProperty";  ObjectType = $guid; Inheritance = "Descendents|All"; InheritedType = $computerGuid }
     $checks += @{ Name = "Write $attr"; Right = "WriteProperty"; ObjectType = $guid; Inheritance = "Descendents|All"; InheritedType = $computerGuid }
 }
 
-# Read the OU DACL directly from the target domain controller as SIDs
+# --- 4. RETRIEVE Target OU'S DACL ---
+# Grabs the Access Control List (ACL) from the target OU and filters for relevant "Allow" rules.
 $ouEntry = [ADSI]"LDAP://$TargetDomainDC/$TargetOU"
 $acl = $ouEntry.psbase.ObjectSecurity.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
     Where-Object {
         $_.AccessControlType -eq "Allow" -and
-        $_.IdentityReference.Value -eq $sid
+        ($allEffectiveSIDs -contains $_.IdentityReference.Value)
     }
+
+# --- 5. EVALUATE COMPLIANCE & TRANSLATE SIDs ---
+# Maps SIDs to friendly names, checks the ACL against our checklist, and displays the result table.
+$uniqueSIDs = $acl.IdentityReference.Value | Select-Object -Unique
+$sidTranslationMap = @{}
+
+$targetFriendlyMatch = try {
+    ((New-Object System.Security.Principal.SecurityIdentifier($userSid)).Translate([System.Security.Principal.NTAccount])).Value
+} catch {
+    $JoinAccount
+}
+
+foreach ($sidStr in $uniqueSIDs) {
+    try {
+        $sidObj = New-Object System.Security.Principal.SecurityIdentifier($sidStr)
+        $friendlyName = ($sidObj.Translate([System.Security.Principal.NTAccount])).Value
+        $sidTranslationMap[$sidStr] = $friendlyName
+    } catch {
+        $sidTranslationMap[$sidStr] = $sidStr
+    }
+}
 
 $results = foreach ($check in $checks) {
     $reqRight = [System.DirectoryServices.ActiveDirectoryRights]$check.Right
@@ -184,12 +201,30 @@ $results = foreach ($check in $checks) {
         ($_.InheritanceType.ToString() -match $check.Inheritance) -and
         ($check.InheritedType -eq [Guid]::Empty -or $_.InheritedObjectType -eq $check.InheritedType -or $_.InheritedObjectType -eq [Guid]::Empty)
     }
+
+    $friendlyGrantedVia = if ($matched) {
+        $matchedSIDs = $matched.IdentityReference.Value | Select-Object -Unique
+        $sources = $matchedSIDs | ForEach-Object {
+            $resolvedName = $sidTranslationMap[$_]
+            if ($resolvedName -ieq $targetFriendlyMatch) {
+                "Direct Assignment"
+            } else {
+                $resolvedName
+            }
+        }
+        ($sources | Select-Object -Unique) -join ', '
+    } else {
+        "N/A"
+    }
+
     [PSCustomObject]@{
         Permission = $check.Name
         Status     = if ($matched) { "OK" } else { "MISSING" }
+        GrantedVia = $friendlyGrantedVia
     }
 }
 
+# Display compliance results
 $results | Format-Table -AutoSize
 ```
 
