@@ -233,7 +233,7 @@ $results | Format-Table -AutoSize
 
 ### Target Domain and Required Packages
 
-Set the target AD domain once and install all required Active Directory, SSSD, DNS, port-checking, time synchronization, and smart-card packages up front. Saving `AD_DOMAIN` to `/root/.ad-env` preserves it across reboots (such as after a FIPS crypto-policy change), so subsequent scripts do not prompt for the domain again.
+This section sets the target Active Directory domain variable and installs all required prerequisite packages. Persisting `AD_DOMAIN` to `/root/.ad-env` preserves the setting across reboots (such as crypto-policy changes) so subsequent scripts run without re-prompting.
 
 #### 1. Set `AD_DOMAIN`
 
