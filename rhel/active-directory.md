@@ -11,7 +11,7 @@ permalink: /rhel/active-directory/
 Join RHEL 8–10 systems directly to Active Directory (AD) using `realmd`, SSSD, and POSIX ID mapping in a STIG-aligned environment.
 
 > **Scope:** RHEL 8–10 systems using Bash, SSSD, `realmd`, and POSIX ID mapping.  
-> **Workflow:** Run state-changing commands from the root shell after `sudo -i`; do not prepend routine commands with `sudo`.  
+> **Workflow:** Run state-changing commands from the root shell after `sudo -i`, and create and run scripts from `/root`; do not prepend routine commands with `sudo`.  
 > **Content source:** Install packages only from approved internal repositories (Satellite). Do not assume direct internet access.
 
 ## Overview
@@ -91,7 +91,10 @@ Delegate least-privilege permissions for that service account over the target OU
 
 #### Verify OU Delegation
 
-Run the following PowerShell script with the `ActiveDirectory` module to verify delegated permissions without relying on hardcoded GUIDs. Specify `$JoinAccount` as `<AD-JOIN-ACCOUNT>@<DOMAIN-FQDN>` when the account is in a different domain than the target OU:
+Run the following PowerShell script with the `ActiveDirectory` module to verify delegated permissions without relying on hardcoded GUIDs:
+
+{: .note }
+> Run this script on a domain controller in the domain where you plan to join the RHEL server (`$TargetDomainDC` defaults to `$env:COMPUTERNAME`). Specify `$JoinAccount` as `<AD-JOIN-ACCOUNT>@<DOMAIN-FQDN>` if the join account is in a different domain than the target OU.
 
 ```powershell
 Import-Module ActiveDirectory
@@ -228,9 +231,87 @@ $results = foreach ($check in $checks) {
 $results | Format-Table -AutoSize
 ```
 
+### Target Domain and Required Packages
+
+Set the target AD domain once and install all required Active Directory, SSSD, DNS, port-checking, time synchronization, and smart-card packages up front. Saving `AD_DOMAIN` to `/root/.ad-env` preserves it across reboots (such as after a FIPS crypto-policy change), so subsequent scripts do not prompt for the domain again.
+
+#### 1. Set `AD_DOMAIN`
+
+Run the following from `/root` (after `sudo -i`), replacing `<ad-domain>` with your lowercase AD domain FQDN (for example, `addomain.test`):
+
+```bash
+printf 'export AD_DOMAIN=%q\n' "<ad-domain>" > /root/.ad-env
+chmod 0600 /root/.ad-env
+source /root/.ad-env
+```
+
+#### 2. Install Required Packages
+
+Create `/root/install-ad-packages.sh`:
+
+1. Open the file with `vi /root/install-ad-packages.sh`.
+2. Press `i` to enter insert mode and paste the script below.
+3. Press `Esc` to exit insert mode, then type `:wq` and press `Enter` to save and exit.
+4. Make the script executable and run it:
+
+```bash
+chmod +x /root/install-ad-packages.sh
+/root/install-ad-packages.sh
+```
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "=== Installing Required Packages ==="
+dnf install -y \
+    bind-utils nmap-ncat chrony \
+    samba-common-tools realmd oddjob oddjob-mkhomedir \
+    sssd sssd-tools adcli krb5-workstation \
+    opensc pcsc-lite pcsc-lite-ccid
+systemctl enable --now oddjobd
+echo "[OK] Required packages installed and oddjobd enabled/started."
+```
+
 ### FIPS and Crypto Policy
 
 In STIG-aligned environments running in FIPS mode, RHEL 9 and RHEL 10 block Kerberos AES encryption types that use SHA-1 HMAC, which Active Directory relies on. Append the `AD-SUPPORT` sub-policy to the active `FIPS` policy before joining the domain.
+
+#### Verify FIPS and `AD-SUPPORT`
+
+Create `/root/verify-fips-ad-support.sh`:
+
+1. Open the file with `vi /root/verify-fips-ad-support.sh`.
+2. Press `i` to enter insert mode and paste the script below.
+3. Press `Esc` to exit insert mode, then type `:wq` and press `Enter` to save and exit.
+4. Make the script executable and run it:
+
+```bash
+chmod +x /root/verify-fips-ad-support.sh
+/root/verify-fips-ad-support.sh
+```
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+fips=$(cat /proc/sys/crypto/fips_enabled 2>/dev/null || echo 0)
+policy=$(update-crypto-policies --show)
+
+if [[ "$fips" == "1" ]]; then
+    if [[ "$policy" == *"AD-SUPPORT"* ]]; then
+        echo "[OK] FIPS is enabled with AD-SUPPORT ($policy)."
+    else
+        echo "[FAIL] FIPS is enabled without AD-SUPPORT ($policy)."
+        echo "Run 'update-crypto-policies --set ${policy}:AD-SUPPORT' and reboot."
+        exit 1
+    fi
+else
+    echo "[INFO] FIPS mode is not enabled ($policy)."
+fi
+```
+
+#### Reference Commands
 
 | Task | Command |
 |---|---|
@@ -243,18 +324,92 @@ In STIG-aligned environments running in FIPS mode, RHEL 9 and RHEL 10 block Kerb
 {: .warning }
 > Preserve any existing required FIPS sub-policies (such as `NO-ENFORCE-EMS` on mail relays) when adding `:AD-SUPPORT`, and record approval with your security/STIG authority if required. A reboot is required after changing the crypto policy.
 
-### DNS Configuration and Verification
+### Hostname Configuration and Verification
 
-Configure the RHEL host to use your internal Microsoft DNS servers and AD DNS search domain via NetworkManager (do not edit `/etc/resolv.conf` directly). Before joining, ensure Microsoft DNS has matching **forward (`A` / `AAAA`)** and **reverse (`PTR`)** records for the RHEL host's FQDN.
+Set the static hostname to a lowercase FQDN matching the target AD domain. **Kerberos** service principals (`host/<fqdn>@REALM`) and `/etc/krb5.keytab` entries are case-sensitive, while **SSSD** relies on consistent FQDN matching—mixed-case or mismatched hostnames can cause keytab, SPN, and authentication failures.
 
-{: .note }
-> Use **lowercase** for the RHEL hostname (`hostnamectl`), Microsoft DNS `A`/`AAAA` and `PTR` records, and AD DNS search domain so they resolve to the exact same FQDN.
+#### Set and Verify Hostname
+
+Create `/root/configure-hostname.sh`:
+
+1. Open the file with `vi /root/configure-hostname.sh`.
+2. Press `i` to enter insert mode and paste the script below.
+3. Press `Esc` to exit insert mode, then type `:wq` and press `Enter` to save and exit.
+4. Make the script executable and run it:
+
+```bash
+chmod +x /root/configure-hostname.sh
+/root/configure-hostname.sh
+```
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ -z "${AD_DOMAIN:-}" && -f /root/.ad-env ]] && source /root/.ad-env
+if [[ -z "${AD_DOMAIN:-}" ]]; then
+    read -rp "Enter target AD domain FQDN (e.g., ad.example.com): " AD_DOMAIN
+fi
+ad_domain="${AD_DOMAIN// /}"
+ad_domain="${ad_domain,,}"
+
+if [[ -z "$ad_domain" ]]; then
+    echo "[FAIL] No AD domain entered."
+    exit 1
+fi
+
+current_host=$(hostnamectl --static)
+
+if [[ -n "$current_host" && "$current_host" == "${current_host,,}" && "$current_host" == *."$ad_domain" ]]; then
+    echo "[OK] Static hostname '$current_host' is lowercase and matches '$ad_domain'."
+    exit 0
+fi
+
+echo "[WARN] Current static hostname '$current_host' is missing, not lowercase, or does not match '$ad_domain'."
+read -rp "Enter short hostname to set as <hostname>.${ad_domain} (or press Ctrl+C to cancel): " short_host
+short_host="${short_host%%.*}"
+short_host="${short_host// /}"
+short_host="${short_host,,}"
+
+if [[ -z "$short_host" ]]; then
+    echo "[FAIL] No hostname entered."
+    exit 1
+fi
+
+target_fqdn="${short_host}.${ad_domain}"
+hostnamectl set-hostname "$target_fqdn"
+echo "[OK] Static hostname set to '$(hostnamectl --static)'."
+```
+
+#### Reference Commands
 
 | Task | Command |
 |---|---|
+| Show static hostname | `hostnamectl --static` |
 | Set static FQDN | `hostnamectl set-hostname <hostname>.<ad-domain>` |
+
+### IP and NetworkManager Configuration
+
+Configure the RHEL host's NetworkManager connection profile to use your internal Microsoft DNS servers and AD DNS search domain (do not edit `/etc/resolv.conf` directly).
+
+| Task | Command |
+|---|---|
 | Configure DNS servers and search domain | `nmcli connection modify "<connection-name>" ipv4.dns "<dns-1> <dns-2>" ipv4.dns-search "<ad-domain>"` |
 | Reactivate connection profile | `nmcli connection up "<connection-name>"` |
+
+{: .warning }
+> Modifying an active NetworkManager profile with `nmcli connection up` can interrupt SSH sessions. Perform network changes from the VM or physical console.
+
+### DNS Configuration and Verification
+
+Before joining, ensure Microsoft DNS has matching **forward (`A` / `AAAA`)** and **reverse (`PTR`)** records for the RHEL host's FQDN.
+
+{: .note }
+> - Use **lowercase** for the RHEL hostname (`hostnamectl`), Microsoft DNS `A`/`AAAA` and `PTR` records, and AD DNS search domain so they resolve to the exact same FQDN.
+> - `dig` is provided by `bind-utils` (`dnf install -y bind-utils`), which is not included in a RHEL Minimal Install. `getent` is available by default on all RHEL 8–10 systems.
+
+| Task | Command |
+|---|---|
 | Verify forward DNS (`A` / `AAAA`) | `dig +short <hostname>.<ad-domain> A`; `dig +short <hostname>.<ad-domain> AAAA` |
 | Verify reverse DNS (`PTR`, IPv4 or IPv6) | `dig +short -x <ip-address>` |
 | Verify host resolver (NSS / `/etc/hosts` / `resolv.conf`) | `getent ahosts <hostname>.<ad-domain>`; `getent hosts <ip-address>` |
@@ -271,12 +426,127 @@ getent ahosts rhel01.addomain.test
 getent hosts 10.20.30.40
 ```
 
-{: .warning }
-> Modifying an active NetworkManager profile with `nmcli connection up` can interrupt SSH sessions. Perform network changes from the VM or physical console.
+### Domain Controller SRV and Port Verification
 
-### Required Packages, Ports, and Time Synchronization
+Confirm that AD SRV records resolve and that outbound network and firewall paths from the RHEL host to each discovered domain controller are open. No inbound ports need to be opened on the RHEL host for AD integration.
 
-Confirm outbound network and firewall paths from the RHEL host to your Active Directory domain controllers. No inbound ports need to be opened on the RHEL host for AD integration.
+#### Verify SRV Records and DC Ports
+
+Create `/root/verify-ad-ports.sh`:
+
+1. Open the file with `vi /root/verify-ad-ports.sh`.
+2. Press `i` to enter insert mode and paste the script below.
+3. Press `Esc` to exit insert mode, then type `:wq` and press `Enter` to save and exit.
+4. Make the script executable and run it:
+
+```bash
+chmod +x /root/verify-ad-ports.sh
+/root/verify-ad-ports.sh
+```
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ -z "${AD_DOMAIN:-}" && -f /root/.ad-env ]] && source /root/.ad-env
+if [[ -z "${AD_DOMAIN:-}" ]]; then
+    read -rp "Enter target AD domain FQDN (e.g., addomain.test): " AD_DOMAIN
+fi
+AD_DOMAIN="${AD_DOMAIN// /}"
+AD_DOMAIN="${AD_DOMAIN,,}"
+
+if [[ -z "$AD_DOMAIN" ]]; then
+    echo "[FAIL] No AD domain entered."
+    exit 1
+fi
+
+HAS_NC=$(command -v nc || true)
+
+echo ""
+echo "=== Verifying AD SRV Records ==="
+ALL_DCS=()
+for srv in "_ldap._tcp.${AD_DOMAIN}" "_kerberos._tcp.${AD_DOMAIN}" "_kerberos._udp.${AD_DOMAIN}"; do
+    result=$(dig +short SRV "$srv")
+    if [[ -n "$result" ]]; then
+        echo "[OK] $srv"
+        echo "$result" | sed 's/^/  /'
+        while IFS= read -r dc; do
+            [[ -n "$dc" ]] && ALL_DCS+=("$dc")
+        done < <(echo "$result" | awk '{gsub(/\.$/, "", $4); print $4}')
+    else
+        echo "[FAIL] $srv (no records returned)"
+    fi
+done
+
+mapfile -t DCS < <(printf '%s\n' "${ALL_DCS[@]}" | sort -u)
+if [[ ${#DCS[@]} -eq 0 ]]; then
+    echo "[FAIL] No domain controllers returned from SRV records for ${AD_DOMAIN}."
+    exit 1
+fi
+
+FAILED=0
+
+check_tcp() {
+    local host=$1 port=$2 label=$3 status
+    if [[ -n "$HAS_NC" ]]; then
+        if nc -zw 3 "$host" "$port" &>/dev/null; then
+            status="OPEN"
+        else
+            status="BLOCKED/TIMED OUT"
+            FAILED=1
+        fi
+    else
+        if timeout 3 bash -c ">/dev/tcp/${host}/${port}" 2>/dev/null; then
+            status="OPEN"
+        else
+            status="BLOCKED/TIMED OUT"
+            FAILED=1
+        fi
+    fi
+    printf "  %-28s TCP/%-5s %s\n" "$label" "$port" "$status"
+}
+
+check_udp() {
+    local host=$1 port=$2 label=$3 status
+    if [[ -n "$HAS_NC" ]]; then
+        if nc -zuw 3 "$host" "$port" &>/dev/null; then
+            status="OPEN (no ICMP reject)"
+        else
+            status="BLOCKED/TIMED OUT"
+            FAILED=1
+        fi
+        printf "  %-28s UDP/%-5s %s\n" "$label" "$port" "$status"
+    else
+        printf "  %-28s UDP/%-5s %s\n" "$label" "$port" "SKIPPED (nc not installed)"
+    fi
+}
+
+for dc in "${DCS[@]}"; do
+    echo ""
+    echo "=== Port Report: ${dc} ==="
+    check_tcp "$dc" 53   "DNS"
+    check_udp "$dc" 53   "DNS"
+    check_tcp "$dc" 88   "Kerberos"
+    check_udp "$dc" 88   "Kerberos"
+    check_udp "$dc" 123  "NTP"
+    check_tcp "$dc" 389  "LDAP"
+    check_udp "$dc" 389  "LDAP"
+    check_tcp "$dc" 464  "Kerberos kpasswd"
+    check_udp "$dc" 464  "Kerberos kpasswd"
+    check_tcp "$dc" 636  "LDAPS"
+    check_tcp "$dc" 3268 "AD Global Catalog"
+    check_tcp "$dc" 3269 "AD Global Catalog SSL"
+done
+
+echo ""
+if [[ "$FAILED" -ne 0 ]]; then
+    echo "[WARN] One or more ports were blocked or timed out. Review the report above."
+    exit 1
+fi
+echo "[OK] All tested ports are reachable on all discovered domain controllers."
+```
+
+#### Required Outbound Ports
 
 | Source Port | Destination Port | Protocol | Service |
 |---|---:|---|---|
@@ -289,97 +559,49 @@ Confirm outbound network and firewall paths from the RHEL host to your Active Di
 | `1024:65535` | `3268` | TCP | LDAP Global Catalog (used by `id_provider = ad`) |
 | `1024:65535` | `3269` | TCP | LDAP Global Catalog SSL |
 
-#### Automated Pre-Join Preparation and Verification Script
+{: .note }
+> UDP has no connection handshake, so `nc -zu` only confirms that no ICMP Port Unreachable error was returned.
 
-This script prompts for the AD domain name and performs the following:
+### Time Synchronization
 
-1. Installs required AD/SSSD/DNS/time packages (and attempts to install `nmap-ncat` for `nc`, falling back to `/dev/tcp` if unavailable).
-2. Verifies `_ldap._tcp`, `_kerberos._tcp`, and `_kerberos._udp` SRV records.
-3. Tests required TCP and UDP ports against each discovered domain controller.
-4. Backs up `/etc/chrony.conf`, removes existing `server` lines, adds `server <dc> iburst maxpoll 16` for each discovered DC (STIG-compliant), enforces `root:root` / `0644` / SELinux context, restarts `chronyd`, and displays `chronyc tracking` and `chronyc sources -v`.
+#### Configure Chrony for AD Domain Controllers
 
-To create and run the script from `/root` (after `sudo -i`):
+This script discovers domain controllers via `_ldap._tcp.<domain>` SRV records, backs up `/etc/chrony.conf`, removes existing `server` lines, adds `server <dc> iburst maxpoll 16` for each discovered DC (STIG-compliant), enforces `root:root` / `0644` / SELinux context, restarts `chronyd`, and displays `chronyc tracking` and `chronyc sources -v`.
 
-1. Run `vi /root/ad-prechecks.sh` and press `i` to enter Insert mode.
-2. Copy and paste the script contents below, then press `Esc` and enter `:wq` to save and quit.
-3. Make the script executable and run it: `chmod +x /root/ad-prechecks.sh && /root/ad-prechecks.sh`.
+Create `/root/configure-chrony.sh`:
+
+1. Open the file with `vi /root/configure-chrony.sh`.
+2. Press `i` to enter insert mode and paste the script below.
+3. Press `Esc` to exit insert mode, then type `:wq` and press `Enter` to save and exit.
+4. Make the script executable and run it:
+
+```bash
+chmod +x /root/configure-chrony.sh
+/root/configure-chrony.sh
+```
 
 ```bash
 #!/usr/bin/env bash
-read -rp "Enter AD domain (e.g. addomain.test): " AD_DOMAIN
+set -euo pipefail
+
+[[ -z "${AD_DOMAIN:-}" && -f /root/.ad-env ]] && source /root/.ad-env
+if [[ -z "${AD_DOMAIN:-}" ]]; then
+    read -rp "Enter target AD domain FQDN (e.g., addomain.test): " AD_DOMAIN
+fi
 AD_DOMAIN="${AD_DOMAIN// /}"
 AD_DOMAIN="${AD_DOMAIN,,}"
 
 if [[ -z "$AD_DOMAIN" ]]; then
-    echo "Error: No AD domain entered. Exiting."
+    echo "[FAIL] No AD domain entered."
     exit 1
 fi
-
-echo "=== Installing Required Packages ==="
-dnf install -y bind-utils chrony samba-common-tools realmd oddjob oddjob-mkhomedir sssd sssd-tools adcli krb5-workstation || \
-    echo "Warning: One or more required packages failed to install."
-
-if ! command -v nc &>/dev/null; then
-    echo "'nc' not found; attempting to install nmap-ncat..."
-    dnf install -y nmap-ncat &>/dev/null || echo "Note: Could not install nmap-ncat; falling back to /dev/tcp for TCP checks and skipping UDP."
-fi
-
-HAS_NC=$(command -v nc || true)
-
-echo ""
-echo "=== Verifying AD SRV Records ==="
-for srv in "_ldap._tcp.${AD_DOMAIN}" "_kerberos._tcp.${AD_DOMAIN}" "_kerberos._udp.${AD_DOMAIN}"; do
-    result=$(dig +short SRV "$srv")
-    if [[ -n "$result" ]]; then
-        echo "[OK] $srv"
-        echo "$result" | sed 's/^/  /'
-    else
-        echo "[FAIL] $srv (no records returned)"
-    fi
-done
 
 mapfile -t DCS < <(dig +short SRV "_ldap._tcp.${AD_DOMAIN}" | awk '{gsub(/\.$/, "", $4); print $4}' | sort -u)
 if [[ ${#DCS[@]} -eq 0 ]]; then
-    echo "No domain controllers found via _ldap._tcp.${AD_DOMAIN}. Exiting."
+    echo "[FAIL] No domain controllers found via _ldap._tcp.${AD_DOMAIN}."
     exit 1
 fi
 
-check_tcp() {
-    local host=$1 port=$2 label=$3
-    if [[ -n "$HAS_NC" ]]; then
-        nc -zvw 3 "$host" "$port" &>/dev/null && status="OK" || status="FAIL"
-    else
-        timeout 3 bash -c ">/dev/tcp/${host}/${port}" 2>/dev/null && status="OK" || status="FAIL"
-    fi
-    printf "  %-30s TCP/%-5s %s\n" "$label" "$port" "$status"
-}
-
-check_udp() {
-    local host=$1 port=$2 label=$3
-    if [[ -n "$HAS_NC" ]]; then
-        nc -zuvw 3 "$host" "$port" &>/dev/null && status="OPEN/NO-ICMP-REJECT" || status="FAIL"
-        printf "  %-30s UDP/%-5s %s\n" "$label" "$port" "$status"
-    fi
-}
-
-for dc in "${DCS[@]}"; do
-    echo ""
-    echo "=== Testing Domain Controller: ${dc} ==="
-    check_tcp "$dc" 53   "DNS"
-    check_udp "$dc" 53   "DNS"
-    check_tcp "$dc" 389  "LDAP"
-    check_udp "$dc" 389  "LDAP"
-    check_tcp "$dc" 636  "LDAPS"
-    check_tcp "$dc" 88   "Kerberos"
-    check_udp "$dc" 88   "Kerberos"
-    check_tcp "$dc" 464  "Kerberos kpasswd"
-    check_udp "$dc" 464  "Kerberos kpasswd"
-    check_tcp "$dc" 3268 "AD Global Catalog"
-    check_tcp "$dc" 3269 "AD Global Catalog SSL"
-    check_udp "$dc" 123  "NTP"
-done
-
-echo ""
 echo "=== Configuring Chrony Time Synchronization ==="
 cp -a /etc/chrony.conf "/etc/chrony.conf.bak.$(date +%Y%m%d-%H%M%S)"
 sed -i '/^[[:space:]]*server[[:space:]]/d' /etc/chrony.conf
@@ -401,14 +623,17 @@ chronyc sources -v
 ```
 
 {: .note }
-> UDP has no connection handshake, so `nc -zuv` only confirms that no ICMP Port Unreachable error was returned. Confirm `chronyc sources -v` shows an active selected source (`^*`) before joining the domain.
+> Confirm `chronyc sources -v` shows an active selected source (`^*`) before joining the domain.
 
 ## Discover and Join the Domain
 
-Before joining, confirm that FIPS includes `AD-SUPPORT`, the static hostname is lowercase and matches the target AD domain, and you have the join service account (`<user>` or `<user>@<domain-fqdn>`) plus the target OU distinguished name if not using the default `Computers` container.
+Before joining, ensure the prerequisite checks above have passed and have your join service account (`<user>` or `<user>@<JOIN-REALM>`) and target OU distinguished name ready (if not using the default `Computers` container).
+
+{: .note }
+> When specifying a domain on `--user` (for example, `svc-domain-join@DOMAIN.LOCAL`), the realm portion must be **all uppercase** because Kerberos realms are case-sensitive.
 
 {: .warning }
-> **Existing Computer objects:** If an AD Computer object with the same name already exists, confirm its status before joining. Never reuse or delete an object belonging to another active host—reusing it resets the machine password and breaks that host's trust. If the object is stale from a retired/rebuilt system (or sits in a different OU than `--computer-ou`), remove or move it in AD first; if pre-staged in the target OU, confirm the join account has write/reset permissions on it.
+> **Existing Computer objects:** Never join over an object belonging to another active host (doing so resets its machine password and breaks its trust). Re-joining or rebuilding the same host in the same OU works with the existing AD computer object in place, provided the join account has the delegated permissions above; if moving to a different OU, move or delete the object in AD first.
 
 | Task | Command |
 |---|---|
@@ -419,17 +644,28 @@ Before joining, confirm that FIPS includes `AD-SUPPORT`, the static hostname is 
 
 #### Automated Domain Join Script
 
-This script validates required input, confirms FIPS includes `AD-SUPPORT`, verifies the static hostname is lowercase and matches the target domain, runs `realm discover`, and executes `realm join` (prompting interactively for the join account password).
+This script reads `AD_DOMAIN` (or prompts if unset), uppercases the Kerberos realm for the join account, runs `realm discover`, executes `realm join` (prompting interactively for the join account password), and verifies membership with `realm list`.
 
-To create and run the script from `/root` (after `sudo -i`):
+Create `/root/ad-join.sh`:
 
-1. Run `vi /root/ad-join.sh` and press `i` to enter Insert mode.
-2. Copy and paste the script contents below, then press `Esc` and enter `:wq` to save and quit.
-3. Make the script executable and run it: `chmod +x /root/ad-join.sh && /root/ad-join.sh`.
+1. Open the file with `vi /root/ad-join.sh`.
+2. Press `i` to enter insert mode and paste the script below.
+3. Press `Esc` to exit insert mode, then type `:wq` and press `Enter` to save and exit.
+4. Make the script executable and run it:
+
+```bash
+chmod +x /root/ad-join.sh
+/root/ad-join.sh
+```
 
 ```bash
 #!/usr/bin/env bash
-read -rp "Enter AD domain to join (e.g. addomain.test): " AD_DOMAIN
+set -euo pipefail
+
+[[ -z "${AD_DOMAIN:-}" && -f /root/.ad-env ]] && source /root/.ad-env
+if [[ -z "${AD_DOMAIN:-}" ]]; then
+    read -rp "Enter AD domain to join (e.g. addomain.test): " AD_DOMAIN
+fi
 AD_DOMAIN="${AD_DOMAIN// /}"
 AD_DOMAIN="${AD_DOMAIN,,}"
 
@@ -454,41 +690,12 @@ else
     JOIN_PRINCIPAL="${JOIN_ACCOUNT}@${REALM}"
 fi
 
-read -rp "Enter target OU DN (leave blank for default Computers container): " TARGET_OU
-
-echo "=== Checking FIPS and Crypto Policy ==="
-if [[ "$(cat /proc/sys/crypto/fips_enabled 2>/dev/null)" == "1" ]]; then
-    CRYPTO_POLICY=$(update-crypto-policies --show)
-    if [[ "$CRYPTO_POLICY" != *"AD-SUPPORT"* ]]; then
-        echo "Error: FIPS is enabled ($CRYPTO_POLICY) without AD-SUPPORT."
-        echo "Run 'update-crypto-policies --set FIPS:AD-SUPPORT' (or include NO-ENFORCE-EMS on mail relays) and reboot first."
-        exit 1
-    fi
-    echo "[OK] Crypto policy: $CRYPTO_POLICY"
-else
-    echo "[INFO] FIPS mode is not enabled."
-fi
-
-echo "=== Checking Hostname ==="
-CURRENT_HOST=$(hostnamectl --static)
-if [[ -z "$CURRENT_HOST" || "$CURRENT_HOST" != "${CURRENT_HOST,,}" ]]; then
-    echo "Error: Static hostname '$CURRENT_HOST' must be non-empty and all lowercase."
-    echo "Run 'hostnamectl set-hostname <hostname>.${AD_DOMAIN}' and retry."
-    exit 1
-fi
-
-if [[ "$CURRENT_HOST" != *."${AD_DOMAIN}" ]]; then
-    echo "Error: Static hostname '$CURRENT_HOST' does not match target domain '${AD_DOMAIN}'."
-    echo "Run 'hostnamectl set-hostname <hostname>.${AD_DOMAIN}' and retry."
-    exit 1
-fi
-echo "[OK] Hostname: $CURRENT_HOST"
+read -rp "Enter target OU DN without quotes (leave blank for default Computers container): " TARGET_OU
+TARGET_OU="${TARGET_OU#[\"\']}"
+TARGET_OU="${TARGET_OU%[\"\']}"
 
 echo "=== Discovering Domain: ${REALM} ==="
-realm discover --server-software=active-directory "$REALM" || {
-    echo "Error: Failed to discover ${REALM}."
-    exit 1
-}
+realm discover --server-software=active-directory "$REALM"
 
 echo "=== Joining Domain: ${REALM} ==="
 if [[ -n "$TARGET_OU" ]]; then
@@ -504,31 +711,6 @@ realm list
 {: .warning }
 > Do not place passwords on the command line, in scripts, or in shell history. `realm join` prompts interactively for the join account password.
 
-## Verify the Join and Machine-Account Keytab
-
-AD computer objects normally grant `SELF` permission to change their own password and perform validated writes to `dNSHostName` and `servicePrincipalName`, allowing SSSD (via `adcli`) to renew `/etc/krb5.keytab` automatically. Confirm the join, keytab, and identity resolution after joining:
-
-| Task | Command |
-|---|---|
-| Verify domain membership and SSSD state | `realm list`; `systemctl status sssd` |
-| Verify machine-account trust and join status | `adcli testjoin` |
-| Inspect keytab principals and encryption types | `klist -ket /etc/krb5.keytab` |
-| Test Kerberos authentication using host keytab | `kinit -k <HOSTNAME>\$@<REALM>`; `kdestroy` |
-| Verify AD user and group resolution | `id '<ad-user>@<ad-domain>'`; `getent group '<ad-group>@<ad-domain>'` |
-
-Examples:
-
-```bash
-# Verify machine-account trust and keytab entries
-adcli testjoin
-klist -ket /etc/krb5.keytab
-
-# Obtain and verify a host Kerberos ticket, then clear the temporary cache
-kinit -k RHEL01\$@ADDOMAIN.TEST
-klist
-kdestroy
-```
-
 ## STIG `authselect` and SSSD Configuration
 
 After joining the domain, `realmd` selects the default `sssd` profile. In a STIG environment, switch to a custom `authselect` profile (`custom/custom-sssd`) so PAM template edits persist, enable required security features, and configure SSSD's `[pam]` section.
@@ -540,7 +722,10 @@ After joining the domain, `realmd` selects the default `sssd` profile. In a STIG
 | `with-mkhomedir` | Creates local home directories automatically on first AD login. |
 | `without-nullok` | Removes `nullok` from `pam_unix.so` to block blank-password logins. |
 | `with-faillock` | Enables `pam_faillock.so` failed-login account lockout. |
-| `with-smartcard` | Enables smart-card/CAC/PIV authentication (add `with-smartcard-required` / `with-smartcard-lock-on-removal` where enforced). |
+| `with-smartcard` | Enables local smart-card/CAC/PIV authentication (add `with-smartcard-required` / `with-smartcard-lock-on-removal` where enforced). |
+
+{: .note }
+> `with-smartcard` is only required when inserting a smart card locally at the host console. It is **not** required for SSH logins, even when authenticating over SSH with a smart card.
 
 Create and select `custom/custom-sssd`:
 
@@ -551,42 +736,70 @@ authselect current
 # Create custom profile based on sssd (do not use --symlink-pam if editing PAM templates)
 authselect create-profile custom-sssd --base-on sssd
 
-# Select custom profile with STIG features
+# Select custom profile with STIG features (omit with-smartcard if only logging in over SSH)
 authselect select custom/custom-sssd with-mkhomedir without-nullok with-faillock with-smartcard --force
 
 # Verify authselect integrity
 authselect check
 ```
 
-### SSSD `[pam]` Settings
+### DoD CA Bundle and CRL Verification (Smart Cards)
 
-`authselect` does not modify `/etc/sssd/sssd.conf`. Add the STIG-required `[pam]` settings to `/etc/sssd/sssd.conf` (or a `/etc/sssd/conf.d/` drop-in) and restart `sssd`:
+{: .note }
+> Complete this section if smart-card/CAC authentication is used (common in DoD environments). File ownership, permissions, and `sssd` restart are handled in the next section based on whether SSSD runs as `sssd` or `root`.
 
-```ini
-[pam]
-pam_cert_auth = True
-offline_credentials_expiration = 1
-```
+#### 1. DoD CA Certificate Bundle (`sssd_auth_ca_db.pem`)
+
+SSSD validates smart-card certificates against `/etc/sssd/pki/sssd_auth_ca_db.pem`. If you host the PEM-encoded DoD CA `.p7b` bundle in an unprotected Satellite custom repository, download it and extract the PEM certificates:
 
 ```bash
-systemctl restart sssd
+# Prepare /etc/sssd/pki
+mkdir -p /etc/sssd/pki
+chmod 0755 /etc/sssd/pki
+
+# Download the PEM-encoded PKCS#7 (.p7b) bundle from the unprotected Satellite custom repo
+curl -fsSL --cacert /etc/rhsm/ca/katello-server-ca.pem \
+  "https://<satellite-fqdn>/pulp/content/<org>/Library/custom/DoD_Custom_Files/CA-Bundles/<filename>.p7b" \
+  -o /tmp/dod-ca.p7b
+
+# Extract PEM certificates from the .p7b bundle
+openssl pkcs7 -in /tmp/dod-ca.p7b -print_certs -out /etc/sssd/pki/sssd_auth_ca_db.pem
+rm -f /tmp/dod-ca.p7b
 ```
 
 {: .note }
-> `offline_credentials_expiration = 1` limits cached offline credential validity to 1 day. Make any direct STIG edits to `system-auth` or `password-auth` inside `/etc/authselect/custom/custom-sssd/` and run `authselect apply-changes -b` rather than editing `/etc/pam.d/` directly.
+> If `/etc/rhsm/ca/katello-server-ca.pem` is not present on the host, replace `--cacert ...` with `-fksSL` (only where approved). If the Satellite custom repository is **Protected**, also pass `--cert /etc/pki/entitlement/<id>.pem --key /etc/pki/entitlement/<id>-key.pem`.
 
-## Restrict AD Logons
+#### 2. CRL Verification (`/etc/sssd/conf.d/certificate_verification.conf`)
 
-By default, `realmd` sets `access_provider = ad`, which permits all domain users to log on. Use `realm permit` to switch `access_provider` to `simple` and restrict interactive logon to approved AD groups or users.
+Both local and SSH smart-card authentication require CRL/OCSP verification settings in `/etc/sssd/conf.d/certificate_verification.conf`:
+
+- **`ocsp_dgst=sha512`**: Use when OCSP and CRL checks are reachable.
+- **`no_ocsp`**: Use when CRL is available, but OCSP is not reachable.
+- **`no_verification`**: Use only on disconnected or approved hosts.
+
+```ini
+[sssd]
+certificate_verification = ocsp_dgst=sha512
+# certificate_verification = no_ocsp
+# certificate_verification = no_verification
+```
+
+### SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`
+
+#### 1. Restrict AD Logons (`realm permit`)
+
+By default, `realmd` sets `access_provider = ad`, which permits all domain users to log on. Use `realm permit` first to switch `access_provider` to `simple` and restrict interactive logon to approved AD groups or users:
 
 | Task | Command |
 |---|---|
 | Deny all AD logons | `realm deny --all` |
-| Permit one or more AD groups (replaces current list) | `realm permit -g '<ad-group-1>' '<ad-group-2>'` |
-| Permit one or more AD users (replaces current list) | `realm permit '<ad-user-1>@<ad-domain>'` |
+| Permit one or more AD groups (appends to list) | `realm permit -g '<ad-group-1>@<ad-domain>' '<ad-group-2>@<ad-domain>'` |
+| Permit one or more AD users in the joined domain (appends to list) | `realm permit '<ad-user-1>' '<ad-user-2>'` |
+| Remove an AD group or user from the list | `realm permit --withdraw -g '<ad-group>@<ad-domain>'`; `realm permit --withdraw '<ad-user>'` |
 | Verify active login policy | `realm list` |
 
-For users or groups in a **trusted/separate AD domain**, verify resolution with `getent` and add them manually (comma-separated) under the `[domain/<ad-domain>]` section of `/etc/sssd/sssd.conf`:
+For users or groups in a **trusted/separate AD domain**, verify resolution with `getent` and add them manually (comma-separated) under `[domain/<ad-domain>]` in `/etc/sssd/sssd.conf`:
 
 ```ini
 [domain/<ad-domain>]
@@ -594,16 +807,71 @@ access_provider = simple
 simple_allow_groups = Linux Server Admins@addomain.test, Cross Domain Admins@otherdomain.test
 ```
 
+{: .note }
+> Separate multiple entries with a **space** on the `realm permit` command line (for example, `realm permit -g 'Group One@addomain.test' 'Group Two@addomain.test'`), and with a **comma** when editing `simple_allow_users` or `simple_allow_groups` directly in `/etc/sssd/sssd.conf`.
+
+#### 2. Configure `[sssd]` Service User and `[pam]` Settings
+
+- `sssd` starts as `root` and reads `/etc/sssd/sssd.conf` and `/etc/sssd/conf.d/*.conf` before dropping privileges.
+- When `user = sssd` is set in `[sssd]` (the RHEL 9/10 default), `sssd` drops to the `sssd` user **before** reading `/etc/sssd/pki/sssd_auth_ca_db.pem` and `/etc/krb5.keytab`.
+- Because `realmd`/`adcli` creates `/etc/krb5.keytab` owned by `root:root` (`0600`), running as `sssd` causes keytab read errors unless group ownership and permissions grant `sssd` read access.
+- Run `systemctl status sssd` to inspect the UID and GID of each `sssd` subprocess, then choose **Option A** (`sssd` user) or **Option B** (`root`) below, add the STIG `[pam]` settings, and apply the matching permissions:
+
+##### Option A: Run SSSD as `sssd` (Default / Least Privilege)
+
+Keep `user = sssd` in `[sssd]` and add the `[pam]` settings in `/etc/sssd/sssd.conf`:
+
+```ini
+[sssd]
+domains = <ad-domain>
+config_file_version = 2
+services = nss, pam
+user = sssd
+
+[pam]
+pam_cert_auth = True
+offline_credentials_expiration = 1
+```
+
+Grant the `sssd` group read access to `/etc/krb5.keytab` and `/etc/sssd/pki/sssd_auth_ca_db.pem` (omit `/etc/sssd/conf.d/*.conf` and `/etc/sssd/pki/sssd_auth_ca_db.pem` if smart cards are not used):
+
 ```bash
-# Ensure STIG/SSSD-required permissions and SELinux context, then apply changes
-chown root:root /etc/sssd/sssd.conf
-chmod 0600 /etc/sssd/sssd.conf
-restorecon -v /etc/sssd/sssd.conf
+chown root:root /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf
+chown root:sssd /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
+chmod 0600 /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf
+chmod 0640 /etc/krb5.keytab
+chmod 0644 /etc/sssd/pki/sssd_auth_ca_db.pem
+restorecon -v /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
+systemctl restart sssd
+```
+
+##### Option B: Run SSSD as `root`
+
+Remove `user = sssd` from `[sssd]` and add the `[pam]` settings in `/etc/sssd/sssd.conf`:
+
+```ini
+[sssd]
+domains = <ad-domain>
+config_file_version = 2
+services = nss, pam
+
+[pam]
+pam_cert_auth = True
+offline_credentials_expiration = 1
+```
+
+Keep all SSSD and keytab files owned by `root:root` (omit `/etc/sssd/conf.d/*.conf` and `/etc/sssd/pki/sssd_auth_ca_db.pem` if smart cards are not used):
+
+```bash
+chown root:root /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
+chmod 0600 /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab
+chmod 0644 /etc/sssd/pki/sssd_auth_ca_db.pem
+restorecon -v /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
 systemctl restart sssd
 ```
 
 {: .note }
-> `realm permit` overwrites previous `simple_allow_users` / `simple_allow_groups` entries rather than appending to them. Always include all intended groups or users, or edit `/etc/sssd/sssd.conf` directly.
+> `offline_credentials_expiration = 1` limits cached offline credential validity to 1 day. Make any direct STIG edits to `system-auth` or `password-auth` inside `/etc/authselect/custom/custom-sssd/` and run `authselect apply-changes -b` rather than editing `/etc/pam.d/` directly.
 
 ## AD Sudo Access
 
@@ -640,56 +908,9 @@ Choose the configuration path that matches how administrators access the RHEL sy
 
 | Access Model | Required Configuration |
 |---|---|
-| **All smart-card hosts (Local & SSH)** | Install the DoD CA bundle in `/etc/sssd/pki/sssd_auth_ca_db.pem` and configure CRL/OCSP verification in `/etc/sssd/conf.d/certificate_verification.conf`. |
+| **All smart-card hosts (Local & SSH)** | Complete **DoD CA Bundle and CRL Verification (Smart Cards)** above (`/etc/sssd/pki/sssd_auth_ca_db.pem` and `/etc/sssd/conf.d/certificate_verification.conf`). |
 | **Local console only** | Add the SSSD `certmap` rule in `/etc/sssd/sssd.conf`. |
 | **Managed over SSH** | Publish user certificate to AD, enable SSSD `ssh` service + OpenSSH `AuthorizedKeysCommand`, and configure remote `sudo` over SSH. |
-
-### Shared: DoD CA Bundle and CRL Verification
-
-#### 1. DoD CA Certificate Bundle (`sssd_auth_ca_db.pem`)
-
-SSSD validates smart-card certificates against `/etc/sssd/pki/sssd_auth_ca_db.pem`. If you host the PEM-encoded DoD CA `.p7b` bundle in an unprotected Satellite custom repository, download it, extract the PEM certificates, and set `sssd:sssd` ownership with `0600` permissions:
-
-```bash
-# Prepare /etc/sssd/pki
-mkdir -p /etc/sssd/pki
-chown sssd:sssd /etc/sssd/pki
-chmod 0755 /etc/sssd/pki
-
-# Download the PEM-encoded PKCS#7 (.p7b) bundle from the unprotected Satellite custom repo
-curl -fsSL \
-  "https://<satellite-fqdn>/pulp/content/<org>/Library/custom/DoD_Custom_Files/CA-Bundles/<filename>.p7b" \
-  -o /tmp/dod-ca.p7b
-
-# Extract PEM certificates from the .p7b bundle
-openssl pkcs7 -in /tmp/dod-ca.p7b -print_certs -out /etc/sssd/pki/sssd_auth_ca_db.pem
-rm -f /tmp/dod-ca.p7b
-
-# Set ownership, permissions, and SELinux context
-chown sssd:sssd /etc/sssd/pki/sssd_auth_ca_db.pem
-chmod 0600 /etc/sssd/pki/sssd_auth_ca_db.pem
-restorecon -RFv /etc/sssd/pki
-```
-
-{: .note }
-> This assumes the custom repository is set to **Unprotected** in Satellite. If the repository is protected, pass `--cert /etc/pki/entitlement/<id>.pem --key /etc/pki/entitlement/<id>-key.pem` to `curl`.
-
-#### 2. CRL Verification (`/etc/sssd/conf.d/certificate_verification.conf`)
-
-Both local and SSH smart-card authentication require CRL/OCSP verification settings. Use `ocsp_dgst=sha512` when CRL/OCSP checks are reachable, or `no_verification` only on disconnected/approved hosts:
-
-```ini
-[sssd]
-certificate_verification = ocsp_dgst=sha512
-# certificate_verification = no_verification
-```
-
-```bash
-chown root:root /etc/sssd/conf.d/certificate_verification.conf
-chmod 0600 /etc/sssd/conf.d/certificate_verification.conf
-restorecon -v /etc/sssd/conf.d/certificate_verification.conf
-systemctl restart sssd
-```
 
 ### Path A: Local Console Only
 
@@ -825,6 +1046,31 @@ Per [Red Hat KB 7148104](https://access.redhat.com/kb/7148104), OpenSSH in RHEL 
 
 {: .warning }
 > Do not delete SSSD cache files (`/var/lib/sss/db/*`) as routine troubleshooting; clearing the cache removes cached offline credentials and identity mappings.
+
+### Verify the Join and Machine-Account Keytab
+
+AD computer objects normally grant `SELF` permission to change their own password and perform validated writes to `dNSHostName` and `servicePrincipalName`, allowing SSSD (via `adcli`) to renew `/etc/krb5.keytab` automatically. Confirm the join, keytab, and identity resolution after joining:
+
+| Task | Command |
+|---|---|
+| Verify domain membership and SSSD state | `realm list`; `systemctl status sssd` |
+| Verify machine-account trust and join status | `adcli testjoin` |
+| Inspect keytab principals and encryption types | `klist -ket /etc/krb5.keytab` |
+| Test Kerberos authentication using host keytab | `kinit -k <HOSTNAME>\$@<REALM>`; `kdestroy` |
+| Verify AD user and group resolution | `id '<ad-user>@<ad-domain>'`; `getent group '<ad-group>@<ad-domain>'` |
+
+Examples:
+
+```bash
+# Verify machine-account trust and keytab entries
+adcli testjoin
+klist -ket /etc/krb5.keytab
+
+# Obtain and verify a host Kerberos ticket, then clear the temporary cache
+kinit -k RHEL01\$@ADDOMAIN.TEST
+klist
+kdestroy
+```
 
 ## References
 
