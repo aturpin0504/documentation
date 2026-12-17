@@ -8,7 +8,7 @@ permalink: /rhel/active-directory/
 
 # Join RHEL to Active Directory
 
-Join RHEL 8–10 systems directly to Active Directory (AD) using `realmd`, SSSD, and POSIX ID mapping in a STIG-aligned environment.
+Use this runbook to join RHEL 8–10 hosts directly to Active Directory (AD) using `realmd`, SSSD, and algorithmic POSIX ID mapping, then configure, secure, validate, and troubleshoot the integration.
 
 > **Scope:** RHEL 8–10 systems using Bash, SSSD, `realmd`, and POSIX ID mapping.  
 > **Workflow:** Run state-changing commands from the root shell after `sudo -i`, and create and run scripts from `/root`; do not prepend routine commands with `sudo`.  
@@ -16,7 +16,7 @@ Join RHEL 8–10 systems directly to Active Directory (AD) using `realmd`, SSSD,
 
 ## Overview
 
-Direct AD integration joins a RHEL host to an AD domain without Red Hat IdM or AD-stored POSIX attributes (`uidNumber`, `gidNumber`, `unixHomeDirectory`, `loginShell`). SSSD algorithmically maps AD SIDs to Linux UIDs and GIDs for consistent ownership across joined hosts.
+This section explains the direct AD-integration model, the role of each supporting component, and how SSSD provides consistent Linux identities without AD-stored POSIX attributes.
 
 | Component | Role |
 |---|---|
@@ -34,6 +34,8 @@ Direct AD integration joins a RHEL host to an AD domain without Red Hat IdM or A
 
 ## Compatibility
 
+Use this matrix to confirm that the RHEL release, AD domain-controller operating system, and AD functional level are supported before beginning the join.
+
 | RHEL Release | Supported AD DS Domain-Controller OS |
 |---|---|
 | RHEL 8 | Windows Server 2022 (8.7+), 2019, 2016, 2012 R2 |
@@ -47,11 +49,11 @@ Supported AD functional levels are Windows Server 2008 through 2016 (Windows Ser
 
 ## Prerequisites
 
+Complete the account, package, cryptographic, hostname, DNS, network, port, and time-synchronization requirements in this section before attempting to join the host to AD.
+
 ### AD Join Account and OU Delegation
 
-Identify the target Active Directory organizational unit (OU) or container where RHEL computer objects will reside (for example, the built-in `Computers` container or a dedicated Linux OU) and use a dedicated AD service account for domain joins.
-
-Delegate least-privilege permissions for that service account over the target OU in **Active Directory Users and Computers** (`dsa.msc`):
+Create or identify a dedicated AD join account, then use **Active Directory Users and Computers** (`dsa.msc`) to delegate only the permissions required to create and maintain RHEL computer objects in the target OU or container:
 
 1. Select **View** > **Advanced Features**.
 2. Right-click the target OU (or container) and select **Delegate Control**, then click **Next**.
@@ -91,7 +93,7 @@ Delegate least-privilege permissions for that service account over the target OU
 
 #### Verify OU Delegation
 
-Run the following PowerShell script with the `ActiveDirectory` module to verify delegated permissions without relying on hardcoded GUIDs:
+Use this PowerShell verification script to identify whether the join account, including permissions inherited through AD groups, has matching Allow permissions for the target OU. Treat the results as a delegation check rather than a complete Windows effective-access calculation; review applicable Deny ACEs and inheritance separately.
 
 {: .note }
 > Run this script on a domain controller in the domain where you plan to join the RHEL server (`$TargetDomainDC` defaults to `$env:COMPUTERNAME`). Specify `$JoinAccount` as `<AD-JOIN-ACCOUNT>@<DOMAIN-FQDN>` if the join account is in a different domain than the target OU.
@@ -233,9 +235,11 @@ $results | Format-Table -AutoSize
 
 ### Target Domain and Required Packages
 
-This section sets the target Active Directory domain variable and installs all required prerequisite packages. Persisting `AD_DOMAIN` to `/root/.ad-env` preserves the setting across reboots (such as crypto-policy changes) so subsequent scripts run without re-prompting.
+Set and retain the target AD domain value, then install the RHEL packages required for AD discovery, Kerberos authentication, SSSD identity services, home-directory creation, DNS testing, time synchronization, and smart-card support where applicable.
 
 #### 1. Set `AD_DOMAIN`
+
+Store the target lowercase AD DNS domain in a root-only environment file so later scripts can use a consistent domain value without repeated prompts.
 
 Run the following from `/root` (after `sudo -i`), replacing `<ad-domain>` with your lowercase AD domain FQDN (for example, `addomain.test`):
 
@@ -246,6 +250,8 @@ source /root/.ad-env
 ```
 
 #### 2. Install Required Packages
+
+Install the supported AD-integration and validation packages from approved internal repositories, then enable the `oddjobd` service required for automatic home-directory creation.
 
 Create `/root/install-ad-packages.sh`:
 
@@ -275,9 +281,11 @@ echo "[OK] Required packages installed and oddjobd enabled/started."
 
 ### FIPS and Crypto Policy
 
-In STIG-aligned environments running in FIPS mode, RHEL 9 and RHEL 10 block Kerberos AES encryption types that use SHA-1 HMAC, which Active Directory relies on. Append the `AD-SUPPORT` sub-policy to the active `FIPS` policy before joining the domain.
+On RHEL 9 and RHEL 10 systems operating in FIPS mode, verify that the active crypto policy permits the Kerberos encryption types required for AD integration. Because FIPS blocks the SHA-1 HMAC-based AES Kerberos encryption types used by Active Directory, append the `AD-SUPPORT` sub-policy to the active `FIPS` policy before joining the domain.
 
 #### Verify FIPS and `AD-SUPPORT`
+
+Run this check to determine whether FIPS mode is enabled and whether the active crypto policy includes the required `AD-SUPPORT` sub-policy.
 
 Create `/root/verify-fips-ad-support.sh`:
 
@@ -313,6 +321,8 @@ fi
 
 #### Reference Commands
 
+Use these commands to inspect the current crypto policy, add `AD-SUPPORT` while preserving approved sub-policies, and apply the required reboot.
+
 | Task | Command |
 |---|---|
 | Verify FIPS mode is enabled (`1`) | `cat /proc/sys/crypto/fips_enabled` |
@@ -326,9 +336,11 @@ fi
 
 ### Hostname Configuration and Verification
 
-Set the static hostname to a lowercase FQDN matching the target AD domain. **Kerberos** service principals (`host/<fqdn>@REALM`) and `/etc/krb5.keytab` entries are case-sensitive, while **SSSD** relies on consistent FQDN matching—mixed-case or mismatched hostnames can cause keytab, SPN, and authentication failures.
+Set and validate a lowercase static FQDN that matches the target AD DNS domain so Kerberos principals, AD service principal names (SPNs), DNS records, and SSSD use a consistent host identity. Kerberos service principals (`host/<fqdn>@REALM`) and `/etc/krb5.keytab` entries are case-sensitive; mixed-case or mismatched hostnames can cause keytab, SPN, and authentication failures.
 
 #### Set and Verify Hostname
+
+Use this script to validate the current static hostname and, when necessary, set it to a lowercase FQDN based on the selected AD domain.
 
 Create `/root/configure-hostname.sh`:
 
@@ -383,6 +395,8 @@ echo "[OK] Static hostname set to '$(hostnamectl --static)'."
 
 #### Reference Commands
 
+Use these commands to view the current static hostname or set a compliant FQDN manually.
+
 | Task | Command |
 |---|---|
 | Show static hostname | `hostnamectl --static` |
@@ -390,7 +404,7 @@ echo "[OK] Static hostname set to '$(hostnamectl --static)'."
 
 ### IP and NetworkManager Configuration
 
-Configure the RHEL host's NetworkManager connection profile to use your internal Microsoft DNS servers and AD DNS search domain (do not edit `/etc/resolv.conf` directly).
+Configure the active NetworkManager profile to use internal AD-integrated DNS servers and the appropriate AD DNS search domain; do not edit `/etc/resolv.conf` directly.
 
 | Task | Command |
 |---|---|
@@ -402,7 +416,7 @@ Configure the RHEL host's NetworkManager connection profile to use your internal
 
 ### DNS Configuration and Verification
 
-Before joining, ensure Microsoft DNS has matching **forward (`A` / `AAAA`)** and **reverse (`PTR`)** records for the RHEL host's FQDN.
+Before joining the host to the domain, confirm that Microsoft DNS provides matching forward (`A`/`AAAA`) and reverse (`PTR`) records for the RHEL host’s correctly formatted FQDN.
 
 {: .note }
 > - Use **lowercase** for the RHEL hostname (`hostnamectl`), Microsoft DNS `A`/`AAAA` and `PTR` records, and AD DNS search domain so they resolve to the exact same FQDN.
@@ -428,9 +442,11 @@ getent hosts 10.20.30.40
 
 ### Domain Controller SRV and Port Verification
 
-Confirm that AD SRV records resolve and that outbound network and firewall paths from the RHEL host to each discovered domain controller are open. No inbound ports need to be opened on the RHEL host for AD integration.
+Before joining the domain, confirm that AD SRV records resolve and that required outbound network and firewall paths from the RHEL host to each discovered domain controller are open. AD integration does not require inbound ports to be opened on the RHEL host.
 
 #### Verify SRV Records and DC Ports
+
+Use this script to discover domain controllers through AD SRV records and test the DNS, Kerberos, LDAP, NTP, and Global Catalog ports required for AD integration.
 
 Create `/root/verify-ad-ports.sh`:
 
@@ -548,6 +564,8 @@ echo "[OK] All tested ports are reachable on all discovered domain controllers."
 
 #### Required Outbound Ports
 
+Ensure firewalls and network controls permit these outbound connections from the RHEL host to the domain controllers identified through AD DNS.
+
 | Source Port | Destination Port | Protocol | Service |
 |---|---:|---|---|
 | `1024:65535` | `53` | TCP and UDP | DNS |
@@ -564,9 +582,11 @@ echo "[OK] All tested ports are reachable on all discovered domain controllers."
 
 ### Time Synchronization
 
+Configure and verify accurate time synchronization before joining AD because Kerberos authentication depends on clocks remaining within the allowed time skew.
+
 #### Configure Chrony for AD Domain Controllers
 
-This script discovers domain controllers via `_ldap._tcp.<domain>` SRV records, backs up `/etc/chrony.conf`, removes existing `server` lines, adds `server <dc> iburst maxpoll 16` for each discovered DC (STIG-compliant), enforces `root:root` / `0644` / SELinux context, restarts `chronyd`, and displays `chronyc tracking` and `chronyc sources -v`.
+Use this script to configure `chronyd` with domain controllers discovered through AD DNS, preserve a timestamped backup of the prior configuration, and verify synchronization status.
 
 Create `/root/configure-chrony.sh`:
 
@@ -627,7 +647,7 @@ chronyc sources -v
 
 ## Discover and Join the Domain
 
-Before joining, ensure the prerequisite checks above have passed and have your join service account (`<user>` or `<user>@<JOIN-REALM>`) and target OU distinguished name ready (if not using the default `Computers` container).
+After all prerequisites pass, have the approved join service account (`<user>` or `<user>@<JOIN-REALM>`) and, when applicable, the target OU distinguished name ready to discover the AD domain, join the host, and verify the resulting local membership configuration.
 
 {: .note }
 > When specifying a domain on `--user` (for example, `svc-domain-join@DOMAIN.LOCAL`), the realm portion must be **all uppercase** because Kerberos realms are case-sensitive.
@@ -644,7 +664,7 @@ Before joining, ensure the prerequisite checks above have passed and have your j
 
 #### Automated Domain Join Script
 
-This script reads `AD_DOMAIN` (or prompts if unset), uppercases the Kerberos realm for the join account, runs `realm discover`, executes `realm join` (prompting interactively for the join account password), and verifies membership with `realm list`.
+Use this interactive script to normalize the AD domain and Kerberos realm values, discover the target domain, join the host while prompting for the join-account password, and display the resulting `realm` configuration.
 
 Create `/root/ad-join.sh`:
 
@@ -713,9 +733,11 @@ realm list
 
 ## STIG `authselect` Configuration
 
-After joining the domain, `realmd` selects the default `sssd` profile. In a STIG environment, switch to a custom `authselect` profile (`custom/custom-sssd`) so PAM template edits persist and required security features are enabled.
+After joining the domain, `realmd` selects the default `sssd` profile. In STIG-aligned environments, create and select a custom `authselect` profile (`custom/custom-sssd`) so required PAM security features are enabled and template edits persist across profile updates and system changes.
 
 ### Custom `authselect` Profile and Features
+
+Create and select a custom SSSD-based profile that enables automatic home-directory creation, disables blank-password authentication, applies failed-login lockout controls, and supports local smart-card authentication when required.
 
 | Feature | Purpose |
 |---|---|
@@ -748,15 +770,15 @@ authselect check
 
 ## Smart-Card Authentication
 
-Complete this section if smart-card/CAC authentication is used (common in DoD environments). If smart-card authentication is not required, skip ahead to [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](https://aturpin0504.github.io/documentation/rhel/active-directory/#sssd-configuration-etcsssdsssdconf-and-realm-permit).
+Complete this section only when CAC/PIV or other smart-card authentication is required for local-console or SSH access to the RHEL host. If smart-card authentication is not required, skip to [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](#sssd-configuration-etcsssdsssdconf-and-realm-permit).
 
 ### DoD CA Bundle and CRL Verification
 
-File ownership, permissions, and `sssd` restart are handled in [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](https://aturpin0504.github.io/documentation/rhel/active-directory/#sssd-configuration-etcsssdsssdconf-and-realm-permit) based on whether SSSD runs as `sssd` or `root`.
+Configure SSSD to trust the approved certificate authority bundle and enforce the certificate-revocation verification method appropriate for the host’s network connectivity. Apply the required file ownership, permissions, and `sssd` restart steps later in [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](#sssd-configuration-etcsssdsssdconf-and-realm-permit), based on whether SSSD runs as `sssd` or `root`.
 
 #### 1. DoD CA Certificate Bundle (`sssd_auth_ca_db.pem`)
 
-SSSD validates smart-card certificates against `/etc/sssd/pki/sssd_auth_ca_db.pem`. If you host the PEM-encoded DoD CA `.p7b` bundle in an unprotected Satellite custom repository, download it and extract the PEM certificates:
+Retrieve the approved PEM-encoded DoD CA `.p7b` bundle from the internal Satellite custom repository, extract its certificates, and store the resulting SSSD smart-card trust bundle at `/etc/sssd/pki/sssd_auth_ca_db.pem`. If the custom repository is unprotected, download the bundle and extract the PEM certificates as follows:
 
 ```bash
 # Prepare /etc/sssd/pki
@@ -784,7 +806,7 @@ openssl crl2pkcs7 -nocrl -certfile /etc/sssd/pki/sssd_auth_ca_db.pem | openssl p
 
 #### 2. CRL Verification (`/etc/sssd/conf.d/certificate_verification.conf`)
 
-Both local and SSH smart-card authentication require CRL/OCSP verification settings in `/etc/sssd/conf.d/certificate_verification.conf`:
+Configure `/etc/sssd/conf.d/certificate_verification.conf` for CRL and OCSP checking required by both local and SSH smart-card authentication, selecting the most restrictive verification option supported by the host’s approved network connectivity:
 
 - **`ocsp_dgst=sha512`**: Use when OCSP and CRL checks are reachable.
 - **`no_ocsp`**: Use when CRL is available, but OCSP is not reachable.
@@ -809,7 +831,7 @@ curl -sI <ocsp-url>
 
 ### Authentication (Local vs. SSH)
 
-Choose the configuration path that matches how administrators access the RHEL system:
+Choose the configuration path that matches the system’s access model: local-console smart-card authentication, smart-card-backed SSH administration, or both.
 
 | Access Model | Required Configuration |
 |---|---|
@@ -819,7 +841,7 @@ Choose the configuration path that matches how administrators access the RHEL sy
 
 #### Path A: Local Console Only
 
-For local/console smart-card authentication without SSH, add a `certmap` rule to `/etc/sssd/sssd.conf` (permissions and `sssd` restart are applied in the next section):
+For administrators who authenticate with a smart card directly at the physical or VM console, configure certificate-to-AD-user mapping by adding a `certmap` rule to `/etc/sssd/sssd.conf`. Apply the required file permissions and restart `sssd` in the next section.
 
 ```ini
 [certmap/<ad-domain>/san_upn_mapping]
@@ -833,7 +855,11 @@ This rule matches smart-card certificates whose Subject Alternative Name (SAN) c
 
 #### Path B: Managed Over SSH
 
+Configure SSSD and OpenSSH to retrieve authorized keys derived from AD-published user certificates and support smart-card-based remote administration.
+
 ##### 1. Publish User Certificate to AD
+
+Publish each authorized user’s smart-card authentication certificate to the corresponding AD account so SSSD can retrieve and validate it for SSH key generation.
 
 1. Insert the smart card containing the authentication certificate.
 2. Open **ActivClient** and double-click the authentication certificate to view its properties.
@@ -846,6 +872,8 @@ This rule matches smart-card certificates whose Subject Alternative Name (SAN) c
 9. Wait approximately 15 minutes for AD replication.
 
 ##### 2. SSSD `ssh` Service and OpenSSH `AuthorizedKeysCommand`
+
+Enable SSSD’s SSH responder and configure OpenSSH to request authorized keys through SSSD rather than maintaining separate local public-key files.
 
 1. In `/etc/sssd/sssd.conf`, add `ssh` to `services` under `[sssd]`:
 
@@ -867,6 +895,8 @@ This rule matches smart-card certificates whose Subject Alternative Name (SAN) c
    ```
 
 ##### 3. Remote `sudo` Authentication Over SSH
+
+Configure the supported RHEL-version-specific method that allows an authorized smart-card SSH user to authenticate `sudo` without falling back to an unmanaged local password workflow.
 
 | RHEL Release | Mechanism | Notes |
 |---|---|---|
@@ -933,9 +963,11 @@ Per [Red Hat KB 7148104](https://access.redhat.com/kb/7148104), OpenSSH in RHEL 
 
 ## SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`
 
+Restrict interactive AD logons to approved users or groups, apply the required SSSD settings, and set file permissions appropriate to the selected SSSD service-account model.
+
 ### 1. Restrict AD Logons (`realm permit`)
 
-By default, `realmd` sets `access_provider = ad`, which permits all domain users to log on. Use `realm permit` first to switch `access_provider` to `simple` and restrict interactive logon to approved AD groups or users:
+By default, `realmd` sets `access_provider = ad`, which permits all domain users to log on. Use `realm permit` to switch to `access_provider = simple`, create an explicit allow list of approved AD users or groups, and verify the resulting interactive-login policy:
 
 | Task | Command |
 |---|---|
@@ -958,7 +990,7 @@ simple_allow_groups = Linux Server Admins@addomain.test, Cross Domain Admins@oth
 
 ### 2. Standard `/etc/sssd/sssd.conf` Reference
 
-After running `realm permit` and applying the `[pam]`, `[sssd]`, and smart-card settings, a standard `/etc/sssd/sssd.conf` looks similar to the following:
+After running `realm permit` and applying the applicable `[pam]`, `[sssd]`, and smart-card settings, use this reference to review the expected domain, identity-mapping, access-control, credential-cache, home-directory, and optional smart-card configuration in `/etc/sssd/sssd.conf`:
 
 ```ini
 [pam]
@@ -995,12 +1027,16 @@ access_provider = simple
 
 ### 3. Configure `[sssd]` Service User and Permissions
 
+Select whether SSSD runs as the least-privilege `sssd` account or as `root`, then apply ownership and permissions that allow the chosen service context to read the keytab and smart-card trust files securely.
+
 - `sssd` starts as `root` and reads `/etc/sssd/sssd.conf` and `/etc/sssd/conf.d/*.conf` before dropping privileges.
 - When `user = sssd` is set in `[sssd]` (the RHEL 9/10 default), `sssd` drops to the `sssd` user **before** reading `/etc/sssd/pki/sssd_auth_ca_db.pem` and `/etc/krb5.keytab`.
 - Because `realmd`/`adcli` creates `/etc/krb5.keytab` owned by `root:root` (`0600`), running as `sssd` causes keytab read errors unless group ownership and permissions grant `sssd` read access.
 - Run `systemctl status sssd` to inspect the UID and GID of each `sssd` subprocess, then choose **Option A** (`sssd` user) or **Option B** (`root`) below, add the STIG `[pam]` settings, and apply the matching permissions:
 
 #### Option A: Run SSSD as `sssd` (Default / Least Privilege)
+
+Use this recommended option to run SSSD with reduced privileges while granting the `sssd` group only the read access it needs for the Kerberos keytab and smart-card trust bundle.
 
 Keep `user = sssd` in `[sssd]` in `/etc/sssd/sssd.conf`:
 
@@ -1026,6 +1062,8 @@ systemctl restart sssd
 
 #### Option B: Run SSSD as `root`
 
+Use this option only when the environment requires SSSD to retain root-level file access; maintain restrictive root ownership and permissions for all SSSD configuration and keytab files.
+
 Remove `user = sssd` from `[sssd]` in `/etc/sssd/sssd.conf`:
 
 ```ini
@@ -1050,7 +1088,7 @@ systemctl restart sssd
 
 ### 4. Verify SSH Smart-Card Key Lookup (Path B)
 
-If you configured **Path B (Managed Over SSH)**, test key retrieval as the `nobody` user after restarting `sssd`:
+If you configured **Path B (Managed Over SSH)**, restart `sssd` and test key retrieval as the `nobody` user to confirm that SSSD can retrieve an SSH public key for the AD user and that the certificate, CA trust, revocation checking, and OpenSSH access path function correctly:
 
 ```bash
 runuser -u nobody /usr/bin/sss_ssh_authorizedkeys <ad-user>@<ad-domain>
@@ -1067,7 +1105,7 @@ Receiving an `ssh-rsa` public key confirms all of the following:
 
 ## AD Sudo Access
 
-Grant sudo privileges to approved AD administrator groups or users through a `/etc/sudoers.d/` drop-in. Use `camelCase` or underscores in the filename (never use periods `.` or a trailing tilde `~`). Group rules must begin with `%`, and both user and group principals should be quoted using the exact `getent` identity format:
+Grant sudo access to approved AD administrator groups or users through a `/etc/sudoers.d/` drop-in whose filename uses `camelCase` or underscores, not periods (`.`) or a trailing tilde (`~`). Group rules must begin with `%`, and user and group principals should be quoted using the exact identity format returned by `getent`; then validate the sudoers syntax, SELinux context, and effective access.
 
 ```bash
 visudo -f /etc/sudoers.d/ad_admins
@@ -1096,9 +1134,11 @@ sudo -l -U 'jdoe@addomain.test'
 
 ## Troubleshooting
 
+Use these checks to diagnose common AD integration failures involving domain trust, Kerberos, keytabs, SSSD, identity resolution, DNS, time synchronization, and smart-card certificate retrieval.
+
 ### Kerberos, Keytab, and Join Status
 
-AD computer objects normally grant `SELF` permission to change their own password and perform validated writes to `dNSHostName` and `servicePrincipalName`, allowing SSSD (via `adcli`) to renew `/etc/krb5.keytab` automatically.
+Use these commands to verify domain membership, machine-account trust, host and user Kerberos tickets, keytab contents, and machine-password renewal status. AD computer objects normally grant `SELF` permission to change their own password and perform validated writes to `dNSHostName` and `servicePrincipalName`, allowing SSSD through `adcli` to renew `/etc/krb5.keytab` automatically.
 
 | Check | Command |
 |---|---|
@@ -1109,7 +1149,7 @@ AD computer objects normally grant `SELF` permission to change their own passwor
 | Test host keytab against AD (`HOSTNAME$` or default `host/<fqdn>`) | `h=$(hostname -s); kinit -k "${h^^}\$"`; `kinit -k`; `klist`; `kdestroy` |
 | Obtain and verify a Kerberos ticket for an AD user (uppercase realm) | `kinit <ad-user>@<REALM>`; `klist`; `kdestroy` |
 | Compare AD KVNO against local keytab KVNO (`klist -kte`) | `kinit -k && kvno "host/$(hostname -f)" && kdestroy` |
-| Verify `sssd` user keytab read and AD auth access (Option A) | `sudo -u sssd klist -kte`; `sudo -u sssd adcli testjoin` |
+| Verify `sssd` user keytab read and AD auth access (Option A) | `runuser -u sssd -- klist -kte`; `runuser -u sssd -- adcli testjoin` |
 | Test or force machine-account password/keytab renewal (run as `root`) | `adcli update --verbose --show-details --computer-password-lifetime=0` |
 | Leave the AD domain (local unjoin) | `realm leave --verbose` |
 
@@ -1119,6 +1159,8 @@ AD computer objects normally grant `SELF` permission to change their own passwor
 > - `realm leave` cleans up the local host configuration and leaves the AD computer object in place. To also delete the AD computer object during deprovisioning, run `realm leave --remove --user='<join-user>@<JOIN-REALM>' <REALM>` using an account with delete permissions on the target OU.
 
 ### SSSD, Identity Resolution, and Logs
+
+Use these commands to confirm SSSD domain health, user and group resolution, access decisions, smart-card key retrieval, cache behavior, service logs, and time synchronization.
 
 | Check | Command |
 |---|---|
@@ -1136,7 +1178,7 @@ AD computer objects normally grant `SELF` permission to change their own passwor
 
 ### Rejoin the Domain (Broken Trust / Expired Keytab)
 
-If SSSD was misconfigured (for example, `/etc/krb5.keytab` permissions prevented `sssd`/`adcli` from renewing the machine password), the host can lose trust with Active Directory after the default 30-day machine-account password rotation window.
+Use this recovery procedure when the host’s AD trust or keytab can no longer be repaired through normal machine-account password renewal, such as when an SSSD misconfiguration prevents `sssd` or `adcli` from renewing the machine password. Without successful renewal, the host can lose trust with Active Directory after the default 30-day machine-account password rotation window.
 
 1. Back up `/etc/sssd/sssd.conf` (since `realm leave` and `realm join` reset it), stop SSSD, leave the domain, and clear SSSD caches and Kerberos tickets:
 
