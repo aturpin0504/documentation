@@ -743,6 +743,9 @@ authselect select custom/custom-sssd with-mkhomedir without-nullok with-faillock
 authselect check
 ```
 
+{: .note }
+> Make any direct STIG edits to `system-auth` or `password-auth` inside `/etc/authselect/custom/custom-sssd/` and run `authselect apply-changes -b` rather than editing `/etc/pam.d/` directly.
+
 ## Smart-Card Authentication
 
 Complete this section if smart-card/CAC authentication is used (common in DoD environments). If smart-card authentication is not required, skip ahead to [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](https://aturpin0504.github.io/documentation/rhel/active-directory/#sssd-configuration-etcsssdsssdconf-and-realm-permit).
@@ -786,6 +789,16 @@ Both local and SSH smart-card authentication require CRL/OCSP verification setti
 certificate_verification = ocsp_dgst=sha512
 # certificate_verification = no_ocsp
 # certificate_verification = no_verification
+```
+
+To test whether CRL/OCSP endpoints are actually reachable over HTTP (avoid `nc -zvw 5 <host> 80`, which only tests the TCP handshake and can give false positives):
+
+```bash
+# Test CRL download (expects HTTP 2xx)
+curl -fsIL <crl-url> -o /dev/null && echo "[OK] CRL reachable"
+
+# Test OCSP HTTP endpoint response
+curl -sI <ocsp-url>
 ```
 
 ### Authentication (Local vs. SSH)
@@ -983,7 +996,7 @@ access_provider = simple
 
 #### Option A: Run SSSD as `sssd` (Default / Least Privilege)
 
-Keep `user = sssd` in `[sssd]` and add the `[pam]` settings in `/etc/sssd/sssd.conf`:
+Keep `user = sssd` in `[sssd]` in `/etc/sssd/sssd.conf`:
 
 ```ini
 [sssd]
@@ -991,10 +1004,6 @@ domains = <ad-domain>
 config_file_version = 2
 services = nss, pam
 user = sssd
-
-[pam]
-pam_cert_auth = True
-offline_credentials_expiration = 1
 ```
 
 Grant the `sssd` group read access to `/etc/krb5.keytab` and `/etc/sssd/pki/sssd_auth_ca_db.pem` (omit `/etc/sssd/conf.d/*.conf` and `/etc/sssd/pki/sssd_auth_ca_db.pem` if smart cards are not used):
@@ -1011,17 +1020,13 @@ systemctl restart sssd
 
 #### Option B: Run SSSD as `root`
 
-Remove `user = sssd` from `[sssd]` and add the `[pam]` settings in `/etc/sssd/sssd.conf`:
+Remove `user = sssd` from `[sssd]` in `/etc/sssd/sssd.conf`:
 
 ```ini
 [sssd]
 domains = <ad-domain>
 config_file_version = 2
 services = nss, pam
-
-[pam]
-pam_cert_auth = True
-offline_credentials_expiration = 1
 ```
 
 Keep all SSSD and keytab files owned by `root:root` (omit `/etc/sssd/conf.d/*.conf` and `/etc/sssd/pki/sssd_auth_ca_db.pem` if smart cards are not used):
@@ -1035,7 +1040,24 @@ systemctl restart sssd
 ```
 
 {: .note }
-> `offline_credentials_expiration = 1` limits cached offline credential validity to 1 day. Make any direct STIG edits to `system-auth` or `password-auth` inside `/etc/authselect/custom/custom-sssd/` and run `authselect apply-changes -b` rather than editing `/etc/pam.d/` directly.
+> `offline_credentials_expiration = 1` limits cached offline credential validity to 1 day.
+
+### 4. Verify SSH Smart-Card Key Lookup (Path B)
+
+If you configured **Path B (Managed Over SSH)**, test key retrieval as the `nobody` user after restarting `sssd`:
+
+```bash
+runuser -u nobody /usr/bin/sss_ssh_authorizedkeys <ad-user>@<ad-domain>
+```
+
+Receiving an `ssh-rsa` public key confirms all of the following:
+- The user's published certificate is present in AD and converts to an SSH public key.
+- `nobody` (`AuthorizedKeysCommandUser`) can query SSSD's `ssh` service (`services = nss, pam, ssh`).
+- `/etc/sssd/pki/sssd_auth_ca_db.pem` has the required permissions and trusts the user's certificate (valid CA chain and not expired).
+- CRL/OCSP verification (`/etc/sssd/conf.d/certificate_verification.conf`) succeeded and its URLs are reachable.
+
+{: .note }
+> If everything else is configured and this command returns no output or fails, adjust `certificate_verification` in `/etc/sssd/conf.d/certificate_verification.conf` (`ocsp_dgst=sha512`, `no_ocsp`, or `no_verification` where approved) and restart `sssd` until the command succeeds.
 
 ## AD Sudo Access
 
@@ -1068,43 +1090,93 @@ sudo -l -U 'jdoe@addomain.test'
 
 ## Troubleshooting
 
+### Kerberos, Keytab, and Join Status
+
+AD computer objects normally grant `SELF` permission to change their own password and perform validated writes to `dNSHostName` and `servicePrincipalName`, allowing SSSD (via `adcli`) to renew `/etc/krb5.keytab` automatically.
+
 | Check | Command |
 |---|---|
 | Review configured realm and login policy | `realm list` |
 | Verify machine-account trust with AD | `adcli testjoin` |
+| List currently cached Kerberos tickets | `klist` |
+| Inspect keytab principals, timestamps, and encryption types | `klist -kte` |
+| Test host keytab against AD (`HOSTNAME$` or default `host/<fqdn>`) | `h=$(hostname -s); kinit -k "${h^^}\$"`; `kinit -k`; `klist`; `kdestroy` |
+| Compare AD KVNO against local keytab KVNO (`klist -kte`) | `kinit -k && kvno "host/$(hostname -f)" && kdestroy` |
+| Verify `sssd` user keytab read and AD auth access (Option A) | `sudo -u sssd klist -kte`; `sudo -u sssd adcli testjoin` |
+| Test or force machine-account password/keytab renewal (run as `root`) | `adcli update --verbose --show-details` |
+| Leave the AD domain (local unjoin) | `realm leave --verbose` |
+
+{: .note }
+> - If SSSD runs as `root` (**Option B**), run `klist -kte` and `adcli testjoin` directly without `sudo -u sssd`. Run `adcli update` as `root` because `/etc/krb5.keytab` (`0640 root:sssd`) is read-only to the `sssd` user.
+> - `realm leave` cleans up the local host configuration and leaves the AD computer object in place. To also delete the AD computer object during deprovisioning, run `realm leave --remove --user='<join-user>@<JOIN-REALM>' <REALM>` using an account with delete permissions on the target OU.
+
+### SSSD, Identity Resolution, and Logs
+
+| Check | Command |
+|---|---|
 | Check SSSD domain status and active DC | `sssctl domain-status <ad-domain>` |
 | Trace user lookup, PAM, and access checks | `sssctl user-checks '<ad-user>@<ad-domain>'` |
-| Review current-boot SSSD / `realmd` logs | `journalctl -u sssd -b --no-pager -n 100`; `journalctl -u realmd -b --no-pager -n 100` |
+| Verify AD user and group resolution | `id '<ad-user>@<ad-domain>'`; `getent group '<ad-group>@<ad-domain>'` |
+| Test SSH smart-card certificate lookup and CRL/OCSP validation (Path B) | `runuser -u nobody /usr/bin/sss_ssh_authorizedkeys <ad-user>@<ad-domain>` |
+| Verify CRL/OCSP HTTP endpoint reachability | `curl -fsIL <crl-url> -o /dev/null`; `curl -sI <ocsp-url>` |
+| Expire SSSD cache to force AD refresh (safe alternative to deleting cache) | `sss_cache -E` |
+| Review SSSD service status and current-boot logs | `systemctl status sssd`; `journalctl -u sssd -b --no-pager -n 100`; `journalctl -u realmd -b --no-pager -n 100` |
 | Verify NTP synchronization | `chronyc sources -v`; `chronyc tracking` |
-| Leave the AD domain (deprovisioning) | `realm leave --user='<join-user>@<JOIN-REALM>' <REALM>` |
 
 {: .warning }
-> Do not delete SSSD cache files (`/var/lib/sss/db/*`) as routine troubleshooting; clearing the cache removes cached offline credentials and identity mappings.
+> Do not delete SSSD cache files (`/var/lib/sss/db/*`) as routine troubleshooting; clearing the cache removes cached offline credentials and identity mappings. Use `sss_cache -E` instead to force an AD refresh.
 
-### Verify the Join and Machine-Account Keytab
+### Rejoin the Domain (Broken Trust / Expired Keytab)
 
-AD computer objects normally grant `SELF` permission to change their own password and perform validated writes to `dNSHostName` and `servicePrincipalName`, allowing SSSD (via `adcli`) to renew `/etc/krb5.keytab` automatically. Confirm the join, keytab, and identity resolution after joining:
+If SSSD was misconfigured (for example, `/etc/krb5.keytab` permissions prevented `sssd`/`adcli` from renewing the machine password), the host can lose trust with Active Directory after the default 30-day machine-account password rotation window.
 
-| Task | Command |
-|---|---|
-| Verify domain membership and SSSD state | `realm list`; `systemctl status sssd` |
-| Verify machine-account trust and join status | `adcli testjoin` |
-| Inspect keytab principals and encryption types | `klist -ket /etc/krb5.keytab` |
-| Test Kerberos authentication using host keytab | `kinit -k <HOSTNAME>\$@<REALM>`; `kdestroy` |
-| Verify AD user and group resolution | `id '<ad-user>@<ad-domain>'`; `getent group '<ad-group>@<ad-domain>'` |
+1. Back up `/etc/sssd/sssd.conf` (since `realm leave` and `realm join` reset it), stop SSSD, leave the domain, and clear SSSD caches and Kerberos tickets:
 
-Examples:
+   ```bash
+   cp -a /etc/sssd/sssd.conf /root/sssd.conf.bak
+   systemctl stop sssd
+   realm leave --verbose
+   rm -f /var/lib/sss/db/* /var/lib/sss/mc/*
+   kdestroy -A
+   ```
 
-```bash
-# Verify machine-account trust and keytab entries
-adcli testjoin
-klist -ket /etc/krb5.keytab
+2. Re-join the domain (add `--computer-ou='<TARGET-OU-DN>'` if joining a specific OU; keep `<JOIN-REALM>` uppercase):
 
-# Obtain and verify a host Kerberos ticket, then clear the temporary cache
-kinit -k RHEL01\$@ADDOMAIN.TEST
-klist
-kdestroy
-```
+   ```bash
+   realm join --verbose --user='<join-user>@<JOIN-REALM>' <ad-domain>
+   ```
+
+3. Re-apply your `/etc/sssd/sssd.conf` customizations (`[pam]`, `services`, `realm permit` / `simple_allow_*`, and `[certmap/...]` if used—referencing `/root/sssd.conf.bak`), then verify and restore ownership, permissions, and SELinux contexts on `/etc/krb5.keytab` and modified SSSD files:
+
+   - **If SSSD runs as `sssd` (Option A):**
+
+     ```bash
+     chown root:root /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf
+     chown root:sssd /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
+     chmod 0600 /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf
+     chmod 0640 /etc/krb5.keytab
+     chmod 0644 /etc/sssd/pki/sssd_auth_ca_db.pem
+     restorecon -v /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
+     ```
+
+   - **If SSSD runs as `root` (Option B):**
+
+     ```bash
+     chown root:root /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
+     chmod 0600 /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab
+     chmod 0644 /etc/sssd/pki/sssd_auth_ca_db.pem
+     restorecon -v /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf /etc/krb5.keytab /etc/sssd/pki/sssd_auth_ca_db.pem
+     ```
+
+4. Start SSSD and verify machine-account trust:
+
+   ```bash
+   systemctl start sssd
+   adcli testjoin
+   ```
+
+{: .note }
+> As noted in [SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`](https://aturpin0504.github.io/documentation/rhel/active-directory/#sssd-configuration-etcsssdsssdconf-and-realm-permit), omit `/etc/sssd/conf.d/*.conf` and `/etc/sssd/pki/sssd_auth_ca_db.pem` from the permission commands above if smart-card authentication is not used.
 
 ## References
 
