@@ -771,6 +771,12 @@ curl -fsSL --cacert /etc/rhsm/ca/katello-server-ca.pem \
 # Extract PEM certificates from the .p7b bundle
 openssl pkcs7 -in /tmp/dod-ca.p7b -print_certs -out /etc/sssd/pki/sssd_auth_ca_db.pem
 rm -f /tmp/dod-ca.p7b
+
+# List all CA certificates (subjects and issuers) in the extracted bundle
+openssl crl2pkcs7 -nocrl -certfile /etc/sssd/pki/sssd_auth_ca_db.pem | openssl pkcs7 -print_certs -noout
+
+# List only the CA certificate subjects
+openssl crl2pkcs7 -nocrl -certfile /etc/sssd/pki/sssd_auth_ca_db.pem | openssl pkcs7 -print_certs -noout | grep '^subject='
 ```
 
 {: .note }
@@ -1101,13 +1107,15 @@ AD computer objects normally grant `SELF` permission to change their own passwor
 | List currently cached Kerberos tickets | `klist` |
 | Inspect keytab principals, timestamps, and encryption types | `klist -kte` |
 | Test host keytab against AD (`HOSTNAME$` or default `host/<fqdn>`) | `h=$(hostname -s); kinit -k "${h^^}\$"`; `kinit -k`; `klist`; `kdestroy` |
+| Obtain and verify a Kerberos ticket for an AD user (uppercase realm) | `kinit <ad-user>@<REALM>`; `klist`; `kdestroy` |
 | Compare AD KVNO against local keytab KVNO (`klist -kte`) | `kinit -k && kvno "host/$(hostname -f)" && kdestroy` |
 | Verify `sssd` user keytab read and AD auth access (Option A) | `sudo -u sssd klist -kte`; `sudo -u sssd adcli testjoin` |
-| Test or force machine-account password/keytab renewal (run as `root`) | `adcli update --verbose --show-details` |
+| Test or force machine-account password/keytab renewal (run as `root`) | `adcli update --verbose --show-details --computer-password-lifetime=0` |
 | Leave the AD domain (local unjoin) | `realm leave --verbose` |
 
 {: .note }
 > - If SSSD runs as `root` (**Option B**), run `klist -kte` and `adcli testjoin` directly without `sudo -u sssd`. Run `adcli update` as `root` because `/etc/krb5.keytab` (`0640 root:sssd`) is read-only to the `sssd` user.
+> - `adcli update --computer-password-lifetime=0` forces immediate machine-password rotation only while existing trust is still valid (use **Rejoin the Domain** if trust is broken). If SSSD runs as `sssd` (**Option A**), verify `/etc/krb5.keytab` permissions (`root:sssd`, `0640`) afterward in case `adcli` resets them to `0600 root:root`.
 > - `realm leave` cleans up the local host configuration and leaves the AD computer object in place. To also delete the AD computer object during deprovisioning, run `realm leave --remove --user='<join-user>@<JOIN-REALM>' <REALM>` using an account with delete permissions on the target OU.
 
 ### SSSD, Identity Resolution, and Logs
