@@ -13,3 +13,4 @@ Operational notes and daily administration reference.
 - **[RHEL Documentation]({{ '/rhel/' | relative_url }})** — Daily quick reference for RHEL administration.
 - **[Active Directory Documentation]({{ '/active-directory/' | relative_url }})** — Active Directory administration procedures and reference material.
 - **[Notepad++ Documentation]({{ '/notepad-plus-plus/' | relative_url }})** — Notepad++ regular-expression procedures and editing reference.
+- **[MECM Documentation]({{ '/mecm/' | relative_url }})** — MECM administration procedures and reference material.

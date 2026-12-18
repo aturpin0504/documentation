@@ -199,6 +199,53 @@ Trust records include file path, size, and SHA-256 hash.
 | Untrusted script run by trusted interpreter | `exe=`, subject `trust=1`, and object `path=` or `dir=`. |
 | Require target trust | Object `trust=1`. |
 
+## Trust Database Sizing and Recovery
+
+`db_max_size` controls the maximum size of the LMDB trust database. On fapolicyd versions that support it, `db_max_size = auto` calculates an appropriate database map size when the daemon starts or rebuilds its database. This helps accommodate changes to the installed package set without maintaining a fixed manual database-size value.
+
+Before using `auto`, confirm that the installed version supports it:
+
+```bash
+man fapolicyd.conf
+```
+
+### Rebuild a Full or Damaged Trust Database
+
+Use this procedure when fapolicyd fails because the trust database is full or damaged. Do not remove `/var/lib/fapolicyd/`; remove only the LMDB database files. fapolicyd recreates its database when it starts.
+
+```bash
+# Preserve the current configuration before changing it
+cp -a /etc/fapolicyd/fapolicyd.conf \
+  /etc/fapolicyd/fapolicyd.conf.bak.$(date +%Y%m%d%H%M%S)
+
+# Stop the service before removing its database files
+systemctl stop fapolicyd
+
+# Configure automatic trust-database sizing
+sed -i 's/^[[:space:]]*db_max_size.*/db_max_size = auto/' \
+  /etc/fapolicyd/fapolicyd.conf
+
+# Validate the configuration before starting the daemon
+fapolicyd-cli --check-config
+
+# Remove only the old LMDB database files
+rm -f /var/lib/fapolicyd/data.mdb
+rm -f /var/lib/fapolicyd/lock.mdb
+
+# If repeated failures caused systemd start-rate limiting, clear that state
+systemctl reset-failed fapolicyd
+
+# Start fapolicyd; it rebuilds the trust database
+systemctl start fapolicyd
+
+# Verify service and trust-database health
+systemctl status fapolicyd
+fapolicyd-cli --check-trustdb
+```
+
+{: .warning }
+> Rebuilding the trust database can briefly affect application execution enforcement while `fapolicyd` is stopped or initializing. Perform the procedure during an approved maintenance window and verify application behavior with an approved non-root account.
+
 ## Integrity Checking
 
 ```bash
@@ -324,6 +371,7 @@ systemctl status fapolicyd
 | Load trust changes | `fapolicyd-cli --update` |
 | Check trust database/configuration | `fapolicyd-cli --check-trustdb`; `fapolicyd-cli --check-config` |
 | Search recent denials | `ausearch -ts recent -m fanotify -i` |
+| Rebuild trust database | Stop `fapolicyd`; remove only `data.mdb` and `lock.mdb`; start `fapolicyd`; run `fapolicyd-cli --check-trustdb` |
 
 ## References
 
