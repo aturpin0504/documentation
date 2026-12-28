@@ -20,21 +20,63 @@ This page houses administrative PowerShell scripts for auditing drivers inside b
 Extracts a list of all custom drivers integrated into a specific MECM Boot Image (by its Package ID) and exports the catalog metadata directly to a CSV.
 
 ```powershell
-# 1. Retrieve the boot image by its Package ID (Adjust ID as needed)
-$BootImage = Get-CMBootImage -Id "XYZ00001"
+$PackageId = Read-Host 'Enter the boot image Package ID'
+$ExportDirectory = 'C:\Temp\BootImageDrivers'
 
-# 2. Iterate through each referenced driver and fetch its properties
-$ImportedDrivers = foreach ($RefDriver in $BootImage.ReferencedDrivers) {
-    Get-CMDriver -Id $RefDriver.ID -Fast | Select-Object `
-        LocalizedDisplayName, 
-        DriverINFFile, 
-        DriverVersion, 
-        DriverDate, 
-        ContentSourcePath
+$ErrorActionPreference = 'Stop'
+
+try {
+    $BootImage = Get-CMBootImage -Id $PackageId
+
+    if (-not $BootImage) {
+        throw "No boot image was found with Package ID '$PackageId'."
+    }
+
+    if (-not (Test-Path -LiteralPath $ExportDirectory)) {
+        New-Item -Path $ExportDirectory -ItemType Directory -Force | Out-Null
+    }
+
+    $ExportPath = Join-Path `
+        -Path $ExportDirectory `
+        -ChildPath "BootImageDrivers_$($BootImage.PackageID).csv"
+
+    $Results = @(
+        foreach ($ReferencedDriver in @($BootImage.ReferencedDrivers)) {
+            if ($null -eq $ReferencedDriver.ID) {
+                Write-Warning 'A referenced driver did not contain a driver ID and was skipped.'
+                continue
+            }
+
+            $DriverDetails = Get-CMDriver -Id $ReferencedDriver.ID
+
+            [PSCustomObject][ordered]@{
+                'Boot Image Name'       = $BootImage.Name
+                'Boot Image Package ID' = $BootImage.PackageID
+                'Driver Name'           = $DriverDetails.LocalizedDisplayName
+                'Driver Class'          = $DriverDetails.DriverClass
+                'INF File'              = $DriverDetails.DriverINFFile
+                'Driver Version'        = $DriverDetails.DriverVersion
+                'Driver Date'           = $DriverDetails.DriverDate
+                'Driver Source Path'    = $DriverDetails.ContentSourcePath
+            }
+        }
+    )
+
+    if ($Results.Count -gt 0) {
+        $Results |
+            Sort-Object 'Driver Class', 'Driver Name' |
+            Export-Csv -Path $ExportPath -NoTypeInformation -Encoding UTF8
+
+        Write-Host "Exported $($Results.Count) driver record(s) to:" -ForegroundColor Green
+        Write-Host $ExportPath
+    }
+    else {
+        Write-Warning "The boot image '$($BootImage.Name)' has no referenced drivers."
+    }
 }
-
-# 3. Output the results in an easy-to-read CSV
-$ImportedDrivers | Export-Csv -Path C:\Temp\BootImageDrivers_XYZ00001.csv -NoTypeInformation -Encoding UTF8
+catch {
+    Write-Error "Boot image driver export failed: $($_.Exception.Message)"
+}
 ```
 
 🔍 WinPE Driver Filter (OEM & Intel THC)
