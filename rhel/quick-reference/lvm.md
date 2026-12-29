@@ -135,13 +135,23 @@ If the PV uses the entire disk:
 pvresize /dev/<disk>
 ```
 
-If the PV uses a partition, expand the partition through the approved partition-management procedure, then:
+If the PV uses a partition, expand the partition first (for example, using `growpart` from `cloud-utils-growpart` when the partition is the last partition on the disk with contiguous free space after it), then reload the partition table and resize the PV:
 
 ```bash
+# Install growpart from standard RHEL repositories if not already present
+dnf install cloud-utils-growpart
+
+# Dry run, then expand the partition (space between disk and partition number)
+growpart --dry-run /dev/<disk> <partition-number>
+growpart /dev/<disk> <partition-number>
+
 # Reload partition table and resize PV
 partprobe /dev/<disk>
 pvresize /dev/<disk-partition>
 ```
+
+{: .note }
+> `growpart` requires contiguous unallocated space immediately after the target partition. If another partition follows it, use an approved partition-management procedure before running `pvresize`.
 
 ```bash
 # Verify updated PV/VG space, extend LV, and confirm capacity

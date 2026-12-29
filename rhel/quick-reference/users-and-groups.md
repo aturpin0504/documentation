@@ -81,7 +81,12 @@ useradd -D -b /home
 
 ### Home Directories and Skeleton Files
 
-`useradd -m` uses `HOME_MODE` or `UMASK` in `/etc/login.defs`; files copied from `/etc/skel/` retain source permissions.
+`useradd -m` uses `HOME_MODE` or `UMASK` in `/etc/login.defs` for the home directory itself; files copied from `/etc/skel/` retain their source permissions. By default, packaged skeleton files (installed by the `bash` RPM) have mode `0644`, and any custom files created in `/etc/skel/` inherit the creating `umask` (or default ACL).
+
+`oddjob-mkhomedir` (used for AD/SSSD logins on first logon) also copies `/etc/skel/` into new home directories, so restricting `/etc/skel/` protects both local and domain accounts.
+
+{: .note }
+> STIG baselines (such as `V-230325` / `RHEL-08-010770`, `V-257889` / `RHEL-09-232045`, and `RHEL-10-400235`) require local initialization files to have mode `0740` or less permissive. Re-verify `/etc/skel/` permissions after `bash` package updates or enforce them with configuration management.
 
 ```bash
 # Inspect default home mode and /etc/skel permissions
