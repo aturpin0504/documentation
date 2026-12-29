@@ -11,10 +11,11 @@ This procedure configures a group Managed Service Account (gMSA) for Rubrik back
 
 Replace all placeholder values, such as `<gMSAName>`, `<DomainFQDN>`, and `<DCComputerAccount>`, with values approved for the target environment.
 
+> **Scope:** Active Directory Domain Controllers in the same Active Directory domain as the gMSA, using PowerShell (`ActiveDirectory` module) and Group Policy Management.  
+> **Permissions:** Requires administrative access to Active Directory, Group Policy, and the target Domain Controllers.
+
 {: .warning }
 > Follow approved backup, account-management, change-management, access-control, and recovery-testing procedures. Confirm required privileges with the applicable Rubrik documentation and local security guidance before granting permissions to the backup service account.
-
----
 
 ## Prerequisites
 
@@ -28,21 +29,17 @@ Replace all placeholder values, such as `<gMSAName>`, `<DomainFQDN>`, and `<DCCo
 {: .note }
 > This procedure assumes all protected Domain Controllers are in the same Active Directory domain as the gMSA. For multiple domains, create and configure a separate gMSA and authorized-host group in each domain unless the approved design specifies otherwise.
 
----
-
 ## Naming Placeholders
 
 | Placeholder | Description |
-|:--|:--|
+|---|---|
 | `<HostGroupName>` | Security group containing computer accounts authorized to retrieve the gMSA password. |
 | `<gMSAName>` | Name of the Rubrik backup gMSA. Do not include the trailing `$` when creating the account. |
 | `<DomainFQDN>` | Fully qualified domain name, such as `ad.example.mil`. |
 | `<DomainNetBIOSName>` | NetBIOS domain name, such as `EXAMPLE`. |
 | `<DCComputerAccount>` | Domain Controller computer account name, including the trailing `$`. |
 
----
-
-## 1. Create the Authorized Host Group
+## Create the Authorized Host Group
 
 Create a security group for the Domain Controller computer accounts that will use the gMSA.
 
@@ -79,9 +76,7 @@ Verify group membership:
 Get-ADGroupMember -Identity '<HostGroupName>'
 ```
 
----
-
-## 2. Create the Rubrik gMSA
+## Create the Rubrik gMSA
 
 Create the gMSA and authorize the Domain Controller host group to retrieve its managed password.
 
@@ -108,9 +103,7 @@ Get-ADServiceAccount `
 {: .note }
 > A gMSA uses a trailing `$` when referenced as a security principal. For example, if the account name is `gMSARubrikBackup`, use `gMSARubrikBackup$` when adding it to groups or configuring a Windows service.
 
----
-
-## 3. Grant Required Domain Controller Rights
+## Grant Required Domain Controller Rights
 
 Add the gMSA to the required built-in groups in the target domain.
 
@@ -136,9 +129,7 @@ Get-ADGroupMember -Identity 'Server Operators'
 {: .warning }
 > Membership in privileged built-in groups can provide broad rights on Domain Controllers. Grant only the permissions required by the approved Rubrik backup design. Document the authorization and periodically review the account's group memberships.
 
----
-
-## 4. Install Windows Server Backup
+## Install Windows Server Backup
 
 Install the Windows Server Backup feature on each protected Domain Controller.
 
@@ -154,9 +145,7 @@ Verify installation:
 Get-WindowsFeature -Name Windows-Server-Backup
 ```
 
----
-
-## 5. Install and Test the gMSA on Each Domain Controller
+## Install and Test the gMSA on Each Domain Controller
 
 Run the following commands locally on **each Domain Controller** that will use the Rubrik backup service.
 
@@ -187,9 +176,7 @@ To remove the gMSA from a server during rollback or decommissioning:
 Uninstall-ADServiceAccount -Identity '<gMSAName>'
 ```
 
----
-
-## 6. Grant the gMSA Log On as a Service Rights
+## Grant the gMSA Log On as a Service Rights
 
 Use a GPO scoped to the Domain Controllers Organizational Unit (OU) to grant the gMSA the **Log on as a service** user right.
 
@@ -232,9 +219,7 @@ Optionally verify the applied policy:
 gpresult /r /scope computer
 ```
 
----
-
-## 7. Configure the Rubrik Backup Service
+## Configure the Rubrik Backup Service
 
 On each protected Domain Controller:
 
@@ -255,9 +240,7 @@ On each protected Domain Controller:
 {: .note }
 > Use the account format required by the Rubrik product version and approved deployment guidance. The standard Windows service format for a gMSA is `DOMAIN\gMSAName$`.
 
----
-
-## 8. Configure Rubrik Credentials and Data Sources
+## Configure Rubrik Credentials and Data Sources
 
 In the Rubrik interface:
 
@@ -270,9 +253,7 @@ In the Rubrik interface:
 {: .warning }
 > Do not rename or modify a Rubrik-created Active Directory computer object without confirming the impact through approved Rubrik documentation or support. Renaming can affect authentication, SPNs, or service connectivity.
 
----
-
-## 9. Validate Backup Operations
+## Validate Backup Operations
 
 Complete the following validation steps after configuration:
 
@@ -283,8 +264,6 @@ Complete the following validation steps after configuration:
 5. Review Rubrik job status and event logs for errors.
 6. Perform a documented recovery test in an approved test or isolated environment.
 7. Record the gMSA name, authorized-host group, GPO, backup policy, and recovery-test results in the system documentation.
-
----
 
 ## Rollback
 

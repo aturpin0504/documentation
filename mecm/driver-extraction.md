@@ -5,15 +5,16 @@ parent: MECM
 nav_order: 1
 ---
 
-# 🛠️ Universal OEM Driver Extraction Reference
+# Universal OEM Driver Extraction Reference
 
 This document provides generalized PowerShell snippets to extract driver installers from major hardware vendors (HP, Dynabook, Dell, and Microsoft Surface) without installing them.
 
 To use these scripts, define your paths in the variables at the top of each block.
 
----
+> **Scope:** Windows administrative workstation with PowerShell and vendor driver packages (HP, Dynabook, Dell, and Microsoft Surface).
 
-## 💻 HP (Batch Extraction)
+## HP (Batch Extraction)
+
 Extracts all HP `.exe` driver packages in a source folder into individual folders named after each installer.
 
 ```powershell
@@ -28,7 +29,7 @@ Get-ChildItem -Filter *.exe -Path $SourceDir | ForEach-Object {
 }
 ```
 
-💻 Dynabook (Single File Extraction)
+## Dynabook (Single File Extraction)
 
 Extracts a specific Dynabook driver installer package to a target directory using native silent extraction switches.
 
@@ -46,7 +47,7 @@ if (-not (Test-Path -Path $ExtractPath)) {
 Start-Process -FilePath $InstallerPath -ArgumentList "-x", "-auto", "-d`"$ExtractPath`"" -Wait -NoNewWindow
 ```
 
-💻 Dell (CAB Package Extraction)
+## Dell (CAB Package Extraction)
 
 Extracts Dell Enterprise Driver CAB (Cabinet) packages directly into a specified target directory.
 
@@ -60,7 +61,7 @@ New-Item -ItemType Directory -Path $DestinationDir -Force | Out-Null
 expand $CabPath -F:* $DestinationDir
 ```
 
-💻 Microsoft Surface (MSI Extraction)
+## Microsoft Surface (MSI Extraction)
 
 Extracts Surface driver and firmware .msi distribution packages into an administrative installation layout.
 

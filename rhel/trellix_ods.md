@@ -10,10 +10,8 @@ permalink: /rhel/trellix-on-demand-scans/
 
 This page documents how to manage, monitor, and review Trellix Endpoint Security on-demand scan (ODS) tasks on Red Hat Enterprise Linux (RHEL) 8–10 systems.
 
-{: .note }
-> Commands that create, modify, start, or stop scan tasks are assumed to run from a root shell. Start an approved administrative session with `sudo -i` before running state-changing commands.
-
----
+> **Scope:** RHEL 8–10 systems using Trellix Endpoint Security (`/opt/McAfee/ens/tp/bin/mfetpcli`).  
+> **Workflow:** Commands that create, modify, start, or stop scan tasks are assumed to run from a root shell. Start an approved administrative session with `sudo -i` before running state-changing commands.
 
 ## Trellix Command-Line Utility
 
@@ -46,8 +44,6 @@ Example output:
 {: .warning }
 > Task indexes are local to each server and can change when tasks are added or removed. Do not assume that a task uses the same index on every RHEL server.
 
----
-
 ## View an On-Demand Scan Task
 
 Use the task index to view its configuration.
@@ -76,8 +72,6 @@ Review the following settings before starting or modifying a scan:
 
 {: .warning }
 > A task configured with `clean` as its primary action and `delete` as its secondary action can modify or remove files. Confirm the target path, exclusions, data-owner approval, and recovery options before running a remediation-enabled scan.
-
----
 
 ## Start or Stop an Existing ODS Task
 
@@ -114,8 +108,6 @@ Verify task status after starting or stopping a task:
 {: .warning }
 > Stopping a scan produces an incomplete result set. Record the reason for stopping the task and rerun it when operationally appropriate.
 
----
-
 ## Identify an ODS Task by Name
 
 Use the following command to display the index, task name, type, status, and last-run time for an ODS task by name.
@@ -143,8 +135,6 @@ $0 ~ /^\|/ {
 ```
 
 Change the value of `TaskName` to match the desired ODS task.
-
----
 
 ## Create a Targeted ODS Task
 
@@ -199,8 +189,6 @@ Start the targeted scan:
 /opt/McAfee/ens/tp/bin/mfetpcli --runtask --index <task-index>
 ```
 
----
-
 ## Modify Scan Paths
 
 Update a task to scan one directory:
@@ -228,8 +216,6 @@ Verify the revised task configuration:
 {: .note }
 > Verify that each path is correct before starting a scan. A broad scan of large repository, archive, backup, or artifact directories can consume significant CPU, disk I/O, and elapsed time.
 
----
-
 ## Monitor an Active Scan
 
 ### ODS Activity Log
@@ -245,7 +231,7 @@ Unlike high-level scan summaries, this log can show individual file operations, 
 Typical entries may include:
 
 | Event Type | Information Captured |
-|:--|:--|
+|---|---|
 | Scan initialization | Task startup, scan-engine information, and DAT definitions in use. |
 | File scanning | Files and directories currently being inspected. |
 | Archive extraction | Nested-file processing within supported archive types. |
@@ -264,8 +250,6 @@ Use `Ctrl+C` to stop viewing the log without stopping the scan.
 
 {: .note }
 > `tail -F` is preferred over `tail -f` because it continues following the log if it is rotated or recreated.
-
----
 
 ## Review Archived ODS Results
 
@@ -330,7 +314,7 @@ find "$ExtractDir" -maxdepth 2 -type f -printf '%p\n' | sort
 Common report files include:
 
 | File | Description |
-|:--|:--|
+|---|---|
 | `ods_summary.log` | Final scan summary, including scan duration, scan counts, detections, actions, and errors. |
 | `ods_detailed.log` | Detailed activity associated with the completed scan. File contents can vary by Trellix version and scan configuration. |
 
@@ -355,8 +339,6 @@ rm -rf "$ExtractDir"
 {: .warning }
 > Archived reports can contain sensitive file paths, file names, detection details, and system information. Store, share, and dispose of scan results according to applicable handling, access-control, records, and incident-response procedures.
 
----
-
 ## Respond to a Detection
 
 If Trellix reports a detection, especially one for which cleaning or deletion failed:
@@ -371,8 +353,6 @@ If Trellix reports a detection, especially one for which cleaning or deletion fa
 
 {: .warning }
 > Do not rely solely on a scan status of `No Action`, `Clean Failed`, or `Delete Failed`. These statuses require review and disposition through the approved incident-response process.
-
----
 
 ## Operational Considerations
 

@@ -5,16 +5,16 @@ parent: MECM
 nav_order: 2
 ---
 
-# 📊 MECM Custom SQL Queries
+# MECM Custom SQL Queries
 
 This page contains custom SQL queries for querying hardware specifications directly from the MECM SQL Database. Run these queries against your primary site database.
+
+> **Scope:** Microsoft Endpoint Configuration Manager (MECM) primary site SQL database.
 
 {: .note }
 > To query disk type (SSD vs. HDD) accurately, ensure that your client Hardware Inventory is configured to collect the `MSFT_PhysicalDisk` class (configured under **Client Settings > Hardware Inventory > Set Classes**).
 
----
-
-## 💾 Hard Drive (HDD/SSD) Inventories
+## Hard Drive (HDD/SSD) Inventories
 
 Below are two options for extracting physical disk configurations from your fleet.
 
@@ -40,7 +40,7 @@ ORDER BY
 
 ### Option 2: Detailed Media Type & Capacity Query (Recommended)
 
-This advanced query utilizes v_GS_PHYSICAL_DISK to determine physical media properties, parse bus types into SSD/HDD designations, and convert disk capacity to Gigabytes.
+This advanced query utilizes `v_GS_PHYSICAL_DISK` to determine physical media properties, parse bus types into SSD/HDD designations, and convert disk capacity to Gigabytes.
 
 ```sql
 SELECT DISTINCT
@@ -70,7 +70,7 @@ ORDER BY
     sys.Name0;
 ```
 
-## 🧠 Physical Memory (RAM) Inventory
+## Physical Memory (RAM) Inventory
 
 This query extracts details for each individual physical memory module populated in the motherboard slots, reporting module size in both Megabytes and Gigabytes, alongside hardware serial information.
 
@@ -97,9 +97,7 @@ ORDER BY
     mem.DeviceLocator0;
 ```
 
----
-
-## 🖥️ Computer Model Inventory
+## Computer Model Inventory
 
 Use these queries to identify computer manufacturers and models reported through MECM hardware inventory.
 
@@ -142,9 +140,7 @@ ORDER BY
 {: .note }
 > `User_Name0` is MECM discovery or inventory data and may be blank or outdated. Do not treat it as an authoritative primary-user record.
 
----
-
-## 🧹 Operating System Deployment Cleanup Candidates
+## Operating System Deployment Cleanup Candidates
 
 Identifies Operating System Images, Boot Images, Operating System Upgrade packages, and Task Sequences that do not appear to be referenced by another Task Sequence or deployed through an advertisement.
 

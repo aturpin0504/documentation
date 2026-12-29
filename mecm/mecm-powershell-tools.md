@@ -5,17 +5,17 @@ parent: MECM
 nav_order: 3
 ---
 
-# 🛠️ MECM PowerShell Automation Scripts
+# MECM PowerShell Automation Scripts
 
 This page houses administrative PowerShell scripts for auditing drivers inside boot images and filtering driver packages directly from your software library.
+
+> **Scope:** Windows administrative workstation with PowerShell or PowerShell ISE and the MECM PowerShell module.
 
 {: .warning }
 > **Security & Execution Policy Bypass:**  
 > If code-signing constraints block unsigned script execution in your environment, open PowerShell ISE directly from the MECM console. This initializes the connection module automatically. Copy and paste the scripts below into a **new, unsaved tab** in the ISE to run them without triggering execution policy blocks.
 
----
-
-## 🥾 Boot Image Driver Auditor
+## Boot Image Driver Auditor
 
 Extracts a list of all custom drivers integrated into a specific MECM Boot Image (by its Package ID) and exports the catalog metadata directly to a CSV.
 
@@ -79,7 +79,7 @@ catch {
 }
 ```
 
-🔍 WinPE Driver Filter (OEM & Intel THC)
+## WinPE Driver Filter (OEM & Intel THC)
 
 This script recursively scans a raw driver import source path (such as an OEM driver extraction folder), ignores non-critical runtime hardware devices, and isolates only the drivers critical to bringing up online storage, networking, and touch inputs inside a bare-metal WinPE environment.
 
