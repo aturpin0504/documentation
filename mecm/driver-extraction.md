@@ -76,3 +76,11 @@ New-Item -ItemType Directory -Path $DestinationDir -Force | Out-Null
 # Run administrative installation/extraction via msiexec
 Start-Process -FilePath "msiexec.exe" -ArgumentList "/a `"$MsiPath`" targetdir=`"$DestinationDir`" /qn" -Wait
 ```
+
+## Zip Packaging for Server Transfer
+
+Compresses an extracted driver folder into a `.zip` archive for transfer to the MECM source share.
+
+```powershell
+Compress-Archive -Path "C:\Drivers\Extracted\SurfaceDriverPack" -DestinationPath "C:\Drivers\Ready\SurfaceDrivers.zip"
+```

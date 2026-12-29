@@ -15,3 +15,6 @@ Operational documentation and daily reference material for Red Hat Enterprise Li
 - **[Quick Reference]({{ '/rhel/quick-reference/' | relative_url }})** — Daily RHEL admin commands, shortcuts, and core system tasks.
 - **[Active Directory Integration]({{ '/rhel/active-directory/' | relative_url }})** — Join RHEL 8–10 systems to Active Directory using SSSD, `realmd`, and POSIX ID mapping.
 - **[Trellix On-Demand Scans]({{ '/rhel/trellix-on-demand-scans/' | relative_url }})** — Create, run, monitor, and review Trellix Endpoint Security on-demand scans on RHEL systems.
+- **[SolarWinds Agent Deployment]({{ '/rhel/solarwinds-agent-deployment/' | relative_url }})** — Deploy the SolarWinds Agent on STIG/DoD-hardened RHEL hosts.
+- **[ACAS/Tenable SSH Key Setup]({{ '/rhel/acas-tenable-ssh-setup/' | relative_url }})** — Generate FIPS-compliant SSH keys and provision ACAS/Tenable scanner accounts.
+- **[Satellite Remote Execution]({{ '/rhel/satellite-remote-execution/' | relative_url }})** — Configure Red Hat Satellite remote execution (`satserv`) and troubleshoot `subscription-manager` errors.
