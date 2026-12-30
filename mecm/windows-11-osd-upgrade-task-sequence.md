@@ -125,3 +125,15 @@ for ($i = 1; $i -le 3; $i++) {
 ```
 
 > **Validation:** Test this step on representative wired 802.1X systems before broad deployment. Confirm that the **Wired AutoConfig** service is present and that the intended wired 802.1X profile authenticates successfully after the upgrade.
+
+
+The resulting relevant task-sequence placement is:
+
+```text
+Network/Wired Connection Checks
+└── Capture Network Settings
+
+Post-Processing
+├── Restore Network Settings
+└── Run Migration Reset Script
+```
