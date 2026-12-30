@@ -18,3 +18,4 @@ Operational documentation and daily reference material for Red Hat Enterprise Li
 - **[SolarWinds Agent Deployment]({{ '/rhel/solarwinds-agent-deployment/' | relative_url }})** — Deploy the SolarWinds Agent on STIG/DoD-hardened RHEL hosts.
 - **[ACAS/Tenable SSH Key Setup]({{ '/rhel/acas-tenable-ssh-setup/' | relative_url }})** — Generate FIPS-compliant SSH keys and provision ACAS/Tenable scanner accounts.
 - **[Satellite Remote Execution]({{ '/rhel/satellite-remote-execution/' | relative_url }})** — Configure Red Hat Satellite remote execution (`satserv`) and troubleshoot `subscription-manager` errors.
+- **[RHEL 10 Secure Deployment and Hardening]({{ '/rhel/rhel-10-secure-deployment-hardening/' | relative_url }})** — Build, deploy, harden, and validate RHEL 10 virtual machines using Image Builder, custom storage, FIPS, STIG-aligned controls, and post-boot remediation.
