@@ -53,29 +53,31 @@ mkfs.xfs /dev/mapper/elastic-data
 
 ---
 
-## 3. Mount Temporarily and Stop the Application
+## 3. Mount Temporarily and Run Initial Warm Copy
 
-Mount the new logical volume to a temporary directory, then stop the service writing to `/elasticsearch_storage` so the data copy is consistent:
+Mount the new logical volume to a temporary directory and run an initial `rsync` while Elasticsearch is still running to copy the bulk of the data without downtime:
 
 ```bash
 mkdir -p /tmp/elastic
 mount /dev/mapper/elastic-data /tmp/elastic
 
-systemctl stop elasticsearch
-```
-
----
-
-## 4. Copy Data While Preserving Permissions and SELinux Contexts
-
-Use `rsync` with `-aHAXv` to preserve permissions, ownership, timestamps, symlinks, hard links, ACLs, extended attributes, and SELinux contexts:
-
-```bash
 rsync -aHAXv --progress /elasticsearch_storage/ /tmp/elastic/
 ```
 
 {: .important }
 > Keep the trailing slash on `/elasticsearch_storage/` so the contents are copied directly into `/tmp/elastic/` rather than creating `/tmp/elastic/elasticsearch_storage/`.
+
+---
+
+## 4. Stop the Application and Run Final Delta Sync
+
+Stop Elasticsearch briefly so the source data is quiescent, then run a second `rsync` with `--delete` to pick up final changes and remove any Lucene segment files that were merged or deleted during the first pass:
+
+```bash
+systemctl stop elasticsearch
+
+rsync -aHAXv --delete --progress /elasticsearch_storage/ /tmp/elastic/
+```
 
 Verify that ownership, permissions, and SELinux labels match:
 
