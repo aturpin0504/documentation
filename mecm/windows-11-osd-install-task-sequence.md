@@ -14,9 +14,9 @@ Customizations applied to the base Windows 11 Operating System Deployment (OSD) 
 {: .warning }
 > **Pre-imaging requirement:** Delete the computer object from both Active Directory and MECM before PXE booting to ensure standard unknown computer collection variables are prompted correctly.
 
-## Custom Unattend XML Package (`YOUR_XML_PACKAGE_ID`)
+## Custom Unattend XML Package
 
-Bypasses wireless setup screens during the OOBE phase.
+The custom answer file bypasses wireless setup screens during the Out-of-Box Experience (OOBE) phase.
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -32,6 +32,32 @@ Bypasses wireless setup screens during the OOBE phase.
     </settings>
 </unattend>
 ```
+
+Create an MECM package containing the custom answer file. For this task sequence, the answer file is named:
+
+```text
+unattend.xml
+```
+
+Ensure the package content is distributed to the required distribution points before testing or deploying the task sequence.
+
+### Configure the Apply Operating System Step
+
+Configure the custom XML package directly in the **Apply Operating System** step:
+
+1. Edit the task sequence and select **Apply Operating System**.
+2. Select the option **Use an unattended or Sysprep answer file for a custom installation**.
+3. Select the MECM package containing the custom answer file.
+4. In the answer-file name field, specify:
+
+   ```text
+   unattend.xml
+   ```
+
+5. Confirm that `unattend.xml` exists at the expected location within the selected package source.
+6. Save the task sequence.
+
+> **Validation:** Test the task sequence on a representative system to confirm that MECM downloads the selected package and Windows Setup applies the specified answer file during installation. Do not include credentials, product keys, or other sensitive values in the answer file unless approved and protected through the applicable deployment process.
 
 ## Set Network Location (PowerShell Step)
 
