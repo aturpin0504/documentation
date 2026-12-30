@@ -83,6 +83,46 @@ nc -u -z -v -w 5 <hostname-or-ip> <udp-port>
 > dnf provides '*/nc'
 > ```
 
+## Packet Capture with `tcpdump`
+
+`tcpdump` is not a shell built-in and may not be installed on minimal or STIG-hardened hosts. Check availability and install from approved Satellite repositories if needed:
+
+```bash
+command -v tcpdump || dnf install -y tcpdump
+```
+
+Run `tcpdump` from a root shell (`sudo -i`) and use `-nn` so addresses and ports are not DNS/service-resolved during capture.
+
+```bash
+# List available capture interfaces
+tcpdump -D
+
+# Capture 20 packets on a specific interface without name resolution
+tcpdump -i <interface> -nn -c 20
+
+# Filter by host and port (example: LDAP/LDAPS traffic)
+tcpdump -i <interface> -nn host <ip-or-hostname> and port 636
+
+# Exclude your own SSH session when capturing remotely
+tcpdump -i <interface> -nn -c 50 'not port 22'
+
+# Write a capture file for analysis (for example, in Wireshark) and read it back
+tcpdump -i <interface> -nn -s 0 -w /tmp/capture.pcap host <ip-or-hostname>
+tcpdump -nn -r /tmp/capture.pcap
+```
+
+| Option | Purpose |
+|---|---|
+| `-i <interface>` / `-i any` | Capture on a specific interface or all interfaces. |
+| `-nn` | Disable hostname and port-name resolution. |
+| `-c <count>` | Stop after capturing `<count>` packets. |
+| `-s 0` | Capture full packets without truncation. |
+| `-w <file>` / `-r <file>` | Write raw packets to a `.pcap` file / read from a `.pcap` file. |
+| `-v` / `-vv` | Increase packet decode verbosity. |
+
+{: .warning }
+> Remove temporary `.pcap` files (such as `/tmp/capture.pcap`) after troubleshooting so packet captures containing sensitive metadata or payloads are not left on disk.
+
 ## NetworkManager (`nmcli`)
 
 NetworkManager manages connection profiles. A connection-profile name is not necessarily the interface name.
@@ -207,6 +247,7 @@ IP_ADDRESS FQDN ALIAS
 | Configuring an Ethernet connection | [Red Hat Enterprise Linux 10: Configuring an Ethernet connection](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/configuring_and_managing_networking/configuring-an-ethernet-connection) |
 | IP routing and link configuration | `man ip` |
 | Socket statistics | `man ss` |
+| Packet capture | `man tcpdump` |
 | NetworkManager CLI | `man nmcli` |
 | Hostname configuration | `man hostnamectl` |
 | Resolver configuration | `man resolv.conf` |
