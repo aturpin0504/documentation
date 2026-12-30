@@ -199,6 +199,9 @@ For clarity, the intended task-sequence order is:
 
 ```text
 Apply Operating System
+│   └── Custom installation answer file:
+│       Package: <custom-unattend-xml-package>
+│       File name: unattend.xml
 ├── Set Network Location (PowerShell)
 ├── Apply Windows Settings
 ├── Join domain-a.example - Location_A
