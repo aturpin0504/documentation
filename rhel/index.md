@@ -13,12 +13,11 @@ Operational documentation and daily reference material for Red Hat Enterprise Li
 ## Sections
 
 - **[Quick Reference]({{ '/rhel/quick-reference/' | relative_url }})** — Daily RHEL admin commands, shortcuts, and core system tasks.
-- **[Active Directory Integration]({{ '/rhel/active-directory/' | relative_url }})** — Join RHEL 8–10 systems to Active Directory using SSSD, `realmd`, and POSIX ID mapping.
+- **[Active Directory Integration]({{ '/rhel/active-directory/' | relative_url }})** — Join RHEL 8–10 systems to Active Directory using SSSD, `realmd`, and POSIX ID mapping, including smart-card authentication, AD certificate mapping, and Kerberos-based `sudo`.
+  - **[Active Directory Trust Store Synchronization]({{ '/rhel/active-directory-trust-store-sync/' | relative_url }})** — Synchronize approved Active Directory CA certificates to the RHEL 10 system trust store using SSSD, Kerberos, LDAP, and a systemd timer.
+  - **[RHEL 10 AD CS 802.1X Certificate Enrollment]({{ '/rhel/adcs-8021x-certificate-enrollment/' | relative_url }})** — Configure Certmonger-based machine certificate enrollment, renewal, and NetworkManager 802.1X EAP-TLS authentication with AD CS CEP/CES.
 - **[Trellix On-Demand Scans]({{ '/rhel/trellix-on-demand-scans/' | relative_url }})** — Create, run, monitor, and review Trellix Endpoint Security on-demand scans on RHEL systems.
 - **[SolarWinds Agent Deployment]({{ '/rhel/solarwinds-agent-deployment/' | relative_url }})** — Deploy the SolarWinds Agent on STIG/DoD-hardened RHEL hosts.
 - **[ACAS/Tenable SSH Key Setup]({{ '/rhel/acas-tenable-ssh-setup/' | relative_url }})** — Generate FIPS-compliant SSH keys and provision ACAS/Tenable scanner accounts.
 - **[Satellite Remote Execution]({{ '/rhel/satellite-remote-execution/' | relative_url }})** — Configure Red Hat Satellite remote execution (`satserv`) and troubleshoot `subscription-manager` errors.
 - **[RHEL 10 Secure Deployment and Hardening]({{ '/rhel/rhel-10-secure-deployment-hardening/' | relative_url }})** — Build, deploy, harden, and validate RHEL 10 virtual machines using Image Builder, custom storage, FIPS, STIG-aligned controls, and post-boot remediation.
-- **[RHEL 10 AD CS 802.1X Certificate Enrollment]({{ '/rhel/adcs-8021x-certificate-enrollment/' | relative_url }})** — Configure Certmonger-based machine certificate enrollment, renewal, and NetworkManager 802.1X EAP-TLS authentication with AD CS CEP/CES.
-- **[Smart Card Authentication and AD Certificate Mapping]({{ '/rhel/smart-card-ad-certificate-mapping/' | relative_url }})** — Technical architecture for smart-card-backed SSH authentication, SSSD authorized-key retrieval, Active Directory certificate mapping, and Kerberos-based sudo authentication.
-- **[Active Directory Trust Store Synchronization]({{ '/rhel/active-directory-trust-store-sync/' | relative_url }})** — Synchronize approved Active Directory CA certificates to the RHEL 10 system trust store using SSSD, Kerberos, LDAP, and a systemd timer.

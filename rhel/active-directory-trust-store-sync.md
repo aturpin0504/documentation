@@ -1,8 +1,8 @@
 ---
 layout: default
 title: Active Directory Trust Store Synchronization
-parent: RHEL
-nav_order: 10
+parent: Active Directory Integration
+nav_order: 1
 permalink: /rhel/active-directory-trust-store-sync/
 ---
 

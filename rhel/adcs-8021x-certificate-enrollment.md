@@ -1,8 +1,8 @@
 ---
 layout: default
 title: RHEL 10 AD CS 802.1X Certificate Enrollment
-parent: RHEL
-nav_order: 8
+parent: Active Directory Integration
+nav_order: 2
 permalink: /rhel/adcs-8021x-certificate-enrollment/
 ---
 

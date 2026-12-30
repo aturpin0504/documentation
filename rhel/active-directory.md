@@ -3,6 +3,7 @@ layout: default
 title: Active Directory Integration
 parent: RHEL
 nav_order: 2
+has_children: true
 permalink: /rhel/active-directory/
 ---
 
@@ -910,7 +911,7 @@ Enable SSSD’s SSH responder and configure OpenSSH to request authorized keys t
 
 ##### 3. Remote `sudo` Authentication Over SSH
 
-Configure the supported RHEL-version-specific method that allows an authorized smart-card SSH user to authenticate `sudo` without falling back to an unmanaged local password workflow.
+Privilege escalation with `sudo` requires both **authentication** (verifying who the user is) and **authorization** (evaluating whether the user or group is permitted to run the requested command). Configure the supported RHEL-version-specific method that allows an authorized smart-card SSH user to authenticate `sudo` without falling back to an unmanaged local password workflow.
 
 | RHEL Release | Mechanism | Notes |
 |---|---|---|
@@ -918,6 +919,8 @@ Configure the supported RHEL-version-specific method that allows an authorized s
 | **RHEL 10.3+** | OpenSSH `GSSAPIAllowS4U2Self` + `pam_sss_gss` | `pam_ssh_agent_auth` was removed in RHEL 10; requires `openssh-server-9.9p1-26.el10` / `.el10_3`+ (RHEL 10.2 is not supported). |
 
 **RHEL 8 and RHEL 9 (`pam_ssh_agent_auth`):**
+
+> **Compatibility note:** Confirm that `pam_ssh_agent_auth` is available, supported, approved, and compatible with the target RHEL release. Do not assume it is available on RHEL 10.
 
 1. Install `pam_ssh_agent_auth` if not already installed: `dnf install -y pam_ssh_agent_auth`.
 2. Create a sudoers drop-in to preserve `SSH_AUTH_SOCK` (`visudo -f /etc/sudoers.d/ssh_agent_sock`):
@@ -930,20 +933,50 @@ Configure the supported RHEL-version-specific method that allows an authorized s
    chown root:root /etc/sudoers.d/ssh_agent_sock
    chmod 0440 /etc/sudoers.d/ssh_agent_sock
    restorecon -v /etc/sudoers.d/ssh_agent_sock
-   visudo -c
+   visudo -cf /etc/sudoers.d/ssh_agent_sock
    ```
 
 3. Add `pam_ssh_agent_auth.so` as the **first** line of `/etc/pam.d/sudo`:
 
    ```text
-   auth sufficient pam_ssh_agent_auth.so authorized_keys_command=/usr/bin/sss_ssh_authorizedkeys
+   #%PAM-1.0
+   auth       sufficient   pam_ssh_agent_auth.so authorized_keys_command=/usr/bin/sss_ssh_authorizedkeys
+   auth       include      system-auth
+   account    include      system-auth
+   password   include      system-auth
+   session    include      system-auth
    ```
+
+By default, `sudo` removes many environment variables. `SSH_AUTH_SOCK` identifies the forwarded SSH agent socket; if it is stripped, `pam_ssh_agent_auth` cannot communicate with the client-side agent and hardware token:
+
+```text
+Administrator runs: sudo -i
+             |
+             v
+PAM evaluates /etc/pam.d/sudo
+             |
+             +--> pam_ssh_agent_auth.so
+             |    - Uses SSH_AUTH_SOCK
+             |    - Requests a signature from the forwarded SSH agent
+             |    - Uses the configured AuthorizedKeysCommand
+             |    - Validates the signature against an authorized key
+             |
+             +--> Fallback: system-auth
+                  - Used when the agent path does not authenticate
+                  - May prompt for a password, subject to PAM policy
+             |
+             v
+sudoers authorization evaluation
+             |
+             +--> Matches local sudoers rules or directory-backed sudo rules
+             +--> Allows or denies the requested command
+```
 
 **RHEL 10.3+ (`GSSAPIAllowS4U2Self` / `pam_sss_gss`):**
 
 Per [Red Hat KB 7148104](https://access.redhat.com/kb/7148104), OpenSSH in RHEL 10.3+ supports S4U2Self protocol transition so `pam_sss_gss` can authenticate `sudo` without `pam_ssh_agent_auth`:
 
-1. Verify `openssh-server` is `9.9p1-26.el10` or `.el10_3`+ (`dnf list --installed openssh-server`).
+1. Verify `openssh-server` is `9.9p1-26.el10` or `.el10_3`+ (`rpm -q openssh-server` or `dnf list --installed openssh-server`).
 2. Add `pam_gssapi_services` under `[pam]` in `/etc/sssd/sssd.conf`:
 
    ```ini
@@ -951,17 +984,19 @@ Per [Red Hat KB 7148104](https://access.redhat.com/kb/7148104), OpenSSH in RHEL 
    pam_gssapi_services = sudo, sudo-i
    ```
 
-3. Enable `with-gssapi` in `authselect`:
+3. Enable `with-gssapi` in `authselect` and inspect the resulting PAM configuration:
 
    ```bash
    authselect enable-feature with-gssapi
+   authselect apply-changes
+   authselect current
    ```
 
 4. Create `/etc/ssh/sshd_config.d/99-s4u2self.conf` (`GSSAPIAllowS4U2Self yes` can be set globally above any `Match` blocks, or scoped to `Match Group` / `Match User` for least privilege):
 
    ```ini
    GSSAPIDelegateCredentials no
-   Match User <ad-user>
+   Match Group <approved-administrator-group>@<ad-domain>
        GSSAPIAllowS4U2Self yes
    ```
 
@@ -973,7 +1008,23 @@ Per [Red Hat KB 7148104](https://access.redhat.com/kb/7148104), OpenSSH in RHEL 
    systemctl restart sssd sshd
    ```
 
-5. Verify from a fresh SSH session using your smart card: run `klist` (confirm a `host/<fqdn>@<REALM>` ticket is cached) and test `sudo -i`.
+5. Ensure the AD group or user has a standard sudoers rule requiring authentication (avoid `NOPASSWD` unless specifically approved):
+
+   ```text
+   "%<approved-administrator-group>@<ad-domain>" ALL=(ALL) ALL
+   ```
+
+   Validate with `visudo -cf /etc/sudoers.d/ad_admins`.
+
+6. Verify from a fresh SSH session using your smart card: run `klist` (confirm a `host/<rhel-host-fqdn>@<AD.REALM>` service ticket is cached) and test `sudo -i`.
+
+If S4U2Self `sudo` authentication fails, verify:
+- The installed OpenSSH version supports `GSSAPIAllowS4U2Self`.
+- The host has an appropriate Kerberos service principal and `/etc/krb5.keytab`.
+- The user is a member of the matched AD administrator group.
+- SSSD is healthy and can resolve users and groups.
+- The PAM configuration includes the intended GSSAPI support (`authselect current`).
+- The sudoers policy permits the requested command.
 
 ## SSSD Configuration (`/etc/sssd/sssd.conf`) and `realm permit`
 
@@ -1244,10 +1295,34 @@ Use this recovery procedure when the host’s AD trust or keytab can no longer b
 
 ## Smart-Card SSH Authentication and Keytab Renewal
 
-This section explains how remote smart-card SSH authentication works on hosts configured for **Path B: Managed Over SSH**, including the role of OpenSSH, SSSD, Active Directory (AD), the host Kerberos keytab, and SSH agent forwarding.
+This section explains how remote smart-card SSH authentication works on hosts configured for **Path B: Managed Over SSH**, including the protocol design, the role of OpenSSH, SSSD, Active Directory (AD), the host Kerberos keytab, SSH agent forwarding, and third-party suite considerations.
 
 {: .note }
 > This section describes smart-card-backed SSH public-key authentication. It does not replace the separate `certmap`, PAM, and `authselect` configuration required for physical-console smart-card authentication.
+
+### Architecture and Protocol Comparison
+
+In an architecture that uses Active Directory's `userCertificate` attribute as the source of certificate-backed SSH authorized keys, publishing each user's **public certificate** to Active Directory is required for that design to work.
+
+This is **not the only possible SSH authorization design**. An environment could instead use local `authorized_keys` files, LDAP `sshPublicKey` attributes, OpenSSH certificates, or another approved identity service. Key architectural facts for this design:
+
+- Standard OpenSSH authenticates public keys using SSH public-key algorithms and does not natively perform RFC 6187 X.509 certificate authentication over the SSH protocol.
+- OpenSSH supports its own OpenSSH certificate format, which is distinct from X.509 certificates used by most smart cards and enterprise PKIs.
+- A smart-card-capable SSH client uses the token's private key to sign an SSH authentication challenge while the private key remains on the hardware token.
+- The RHEL server receives an SSH public key and retrieves authorized public keys from SSSD via `AuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys %u`.
+- Certificate-chain and revocation validation behavior depends on the installed SSSD version and configured `certificate_verification` policy; validate those controls in the target environment rather than assuming they occur identically on every authentication attempt.
+
+| Architecture parameter | SSSD authorized-key architecture | Direct X.509-over-SSH architecture |
+|---|---|---|
+| **Wire payload** | An SSH public key is offered to `sshd`. | The full X.509 certificate is sent to the SSH server. |
+| **Native OpenSSH support** | Supported through standard SSH public-key authentication and `AuthorizedKeysCommand`. | Not generally supported by stock upstream OpenSSH through RFC 6187. |
+| **Certificate identity handling** | SSSD retrieves a certificate from AD and derives an SSH key when configured for that workflow. | The SSH daemon would need to parse and validate the incoming X.509 certificate. |
+| **AD certificate storage** | Required when `userCertificate` is the approved key source. | May not be required if the SSH server obtains identity and authorization directly from the incoming certificate. |
+| **Trust and revocation processing** | Depends on SSSD certificate-verification configuration, trust anchors, CRL/OCSP reachability, and cache behavior. | Would be implemented by the X.509-capable SSH daemon. |
+| **Client compatibility** | Compatible with SSH clients that support smart-card or PKCS#11-backed SSH public-key authentication. | Requires a client and SSH daemon that both support the selected X.509-over-SSH implementation. |
+
+{: .note }
+> The correct design depends on the organization's approved identity architecture. Do not introduce a patched or third-party SSH daemon without applicable security, configuration-management, and authorization review.
 
 ### Authentication Components
 
@@ -1279,6 +1354,55 @@ The helper queries SSSD’s SSH responder. SSSD retrieves the user’s AD identi
 > The certificate stored in AD is public information. It allows SSSD to derive an authorized OpenSSH public key, but it does not allow authentication by itself. Successful authentication still requires the matching private key on the user’s physical smart card.
 
 ### End-to-End SSH Authentication Flow
+
+```text
++-------------------------+             +-------------------------+             +-------------------------+
+| Administrator Client    |             | RHEL Server             |             | Active Directory        |
+| SSH Client + Middleware |             | OpenSSH + SSSD          |             | LDAP / Kerberos         |
++-------------------------+             +-------------------------+             +-------------------------+
+             |                                       |                                       |
+             | [1] Read Smart Card or PIV Token      |                                       |
+             |     Client accesses token key pair    |                                       |
+             |                                       |                                       |
+             | [2] SSH public-key authentication     |                                       |
+             |     User: "<user-name>"               |                                       |
+             |     Key: "<ssh-public-key>"           |                                       |
+             |-------------------------------------->|                                       |
+             |                                       |                                       |
+             |                                       | [3] Query authorized keys            |
+             |                                       |     AuthorizedKeysCommand:           |
+             |                                       |     sss_ssh_authorizedkeys %u        |
+             |                                       |-------------------------------------->|
+             |                                       |                                       |
+             |                                       |                                       | [4] Retrieve user object
+             |                                       |                                       |     Read userCertificate
+             |                                       |                                       |
+             |                                       | [5] Return public certificate data   |
+             |                                       |<--------------------------------------|
+             |                                       |                                       |
+             |                                       | [6] SSSD certificate processing      |
+             |                                       |     - Apply configured trust policy  |
+             |                                       |     - Apply configured revocation    |
+             |                                       |       policy and cache behavior      |
+             |                                       |     - Derive authorized SSH key      |
+             |                                       |                                       |
+             | [7] SSH challenge                     |                                       |
+             |<--------------------------------------|                                       |
+             |                                       |                                       |
+             | [8] Token PIN authorization           |                                       |
+             |     Token signs challenge with        |                                       |
+             |     non-exportable private key        |                                       |
+             |                                       |                                       |
+             | [9] Return signature                  |                                       |
+             |-------------------------------------->|                                       |
+             |                                       |                                       |
+             |                                       | [10] Validate signature              |
+             |                                       |      against authorized public key   |
+             |                                       |                                       |
+             | [11] Authentication success           |                                       |
+             |<--------------------------------------|                                       |
+             |                                       |                                       |
+```
 
 1. **User starts the connection.**  
    The user connects to the RHEL host with SecureCRT or another SSH client configured to use the locally connected smart card or SSH agent.
@@ -1398,12 +1522,52 @@ journalctl -t adcli -b --no-pager
 
 ### Security and Audit Considerations
 
-- **Private-key protection:** The smart-card private key remains on the physical card and is not copied to AD, the RHEL host, the SSH agent socket, or SSSD.
-- **PIN protection:** The smart-card PIN is processed by the client-side smart-card workflow and is not sent to the RHEL host.
-- **Central certificate management:** AD stores the public certificate that SSSD uses to derive the user’s authorized SSH public key.
-- **Certificate validation:** SSSD applies the configured CA trust and certificate-verification rules before it returns a derived SSH key.
-- **Revocation enforcement:** CRL and OCSP behavior depends on the configured SSSD verification policy and on availability and freshness of the required revocation services. Do not describe revocation as instantaneous.
-- **Separate authorization controls:** Possession of a valid smart card does not independently grant SSH access or sudo privileges. Access is also controlled by SSSD access rules, `realm permit`, AD group membership, PAM configuration, and sudoers policy.
+- **Certificate publishing:** Publish only the user’s public certificate to Active Directory. Never store or transmit smart-card private keys outside the approved hardware token, ensure the certificate template and issuance process include the intended user identity and enhanced key usages, and define an approved process for renewal, replacement, revocation, and user offboarding.
+- **Private-key and PIN protection:** The smart-card private key remains on the physical card and is not copied to AD, the RHEL host, the SSH agent socket, or SSSD. The smart-card PIN is processed by the client-side smart-card workflow and is not sent to the RHEL host.
+- **Certificate verification and revocation:** Validate trusted root and intermediate CA certificates, expiration validation, revocation policy, CRL/OCSP network reachability, SSSD caching and offline behavior, certificate mapping/identity-match requirements, and the effect of unavailable revocation infrastructure. Revocation is not instantaneous; effective timing depends on the configured validation and caching policy.
+- **Smart card and PIV client/console scope:** Remote SSH smart-card authentication requires approved client middleware, token drivers, and PKCS#11 support on the client workstation. Physical RHEL server consoles require separate `certmap`, display-manager, and PAM integration—do not assume remote SSH smart-card authentication automatically enables physical-console smart-card logon.
+- **Separate authorization and sudo controls:** Possession of a valid smart card does not independently grant SSH access or sudo privileges. Separate authentication from authorization in design reviews, restrict privileged access through approved AD groups and least-privilege `/etc/sudoers.d/` rules (`visudo -cf`), require authentication unless an approved exception exists, and forward authentication and privilege-elevation events through approved audit and syslog pipelines.
+
+### Native RHEL and Third-Party Identity-Suite Considerations
+
+Some enterprise identity suites provide their own SSH daemon, privilege-elevation utility, directory policy model, session recording, or smart-card authentication workflow.
+
+| Capability | Native RHEL, OpenSSH, SSSD, and sudo | Third-party identity or privilege suite |
+|---|---|---|
+| **SSH server** | Vendor-provided OpenSSH service. | May use an agent, wrapper, or custom SSH service. |
+| **Key authorization** | Local authorized keys, SSSD, LDAP, AD attributes, or OpenSSH certificates, depending on configuration. | Often uses proprietary directory integration or policy services. |
+| **Privilege elevation** | Standard `sudo`, local sudoers, LDAP sudoers, or another approved policy source. | May use a proprietary privilege-elevation utility and centrally stored policy. |
+| **Smart-card integration** | Depends on OpenSSH, SSSD, PAM, Kerberos, PKCS#11 middleware, and local policy configuration. | May provide integrated smart-card, Kerberos, or certificate-mapping capabilities. |
+| **Auditing** | Uses standard Linux audit, syslog, session logging, and approved enterprise log forwarding. | May add centralized command or session recording features. |
+| **Lifecycle management** | Managed through RHEL updates, configuration management, and applicable security baselines. | Requires lifecycle management of third-party agents, policies, and any approved exceptions. |
+
+{: .note }
+> Use of a third-party suite is an architectural and acquisition decision. Compare supportability, security controls, operating cost, configuration-management burden, logging requirements, and compliance requirements before adoption.
+
+### Smart-Card SSH Validation Checklist
+
+Before production deployment, validate the following in a non-production environment:
+
+- [ ] Smart card or PIV token signs SSH authentication challenges successfully.
+- [ ] OpenSSH invokes `sss_ssh_authorizedkeys` as intended.
+- [ ] SSSD resolves the user and appropriate directory groups.
+- [ ] SSSD retrieves and processes the intended certificate or SSH key.
+- [ ] Certificate trust, expiration, and revocation behavior match the approved policy.
+- [ ] Directory group membership correctly controls SSH and sudo authorization.
+- [ ] `sudo` authentication works through the approved PAM mechanism.
+- [ ] S4U2Self behavior is supported by the installed RHEL and OpenSSH versions, if used.
+- [ ] Network loss or certificate-renewal events do not cause unintended lockouts.
+- [ ] Audit and centralized logging capture authentication and privilege-elevation events.
+- [ ] Physical-console smart-card requirements are validated separately for physical RHEL servers.
+
+---
+
+## Post-Join PKI and Certificate Integrations
+
+Once a RHEL host is joined to Active Directory with a valid `/etc/krb5.keytab` and healthy SSSD service, you can layer on these optional PKI and certificate workflows:
+
+- **[Active Directory Trust Store Synchronization]({{ '/rhel/active-directory-trust-store-sync/' | relative_url }})** — Automatically queries the AD Configuration partition over Kerberos/GSSAPI LDAP, deduplicates approved enterprise CA certificates, writes `/etc/pki/ca-trust/source/anchors/active-directory-cas.pem`, and rebuilds the RHEL system trust store (`update-ca-trust extract`) on a weekly `systemd` timer. *(Note: this manages the system-wide CA trust store, which is distinct from the DoD `.p7b` bundle at `/etc/sssd/pki/sssd_auth_ca_db.pem` used by SSSD smart-card authentication.)*
+- **[RHEL 10 AD CS 802.1X Certificate Enrollment]({{ '/rhel/adcs-8021x-certificate-enrollment/' | relative_url }})** — Configures Windows AD CS CEP/CES, `cepces`, and `certmonger` to automatically enroll and renew machine certificates using `/etc/krb5.keytab`, then binds the enrolled certificate to NetworkManager for 802.1X EAP-TLS authentication (using `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` populated by the trust store).
 
 ---
 
