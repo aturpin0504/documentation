@@ -84,9 +84,55 @@ Get-AuthenticodeSignature -FilePath $ScriptPath | Format-List
 
 ---
 
-## Trust Requirements on Target Hosts
+## 4. Export the Public Certificate for GPO Deployment
 
-For other workstations or servers to run the signed script without warnings under `AllSigned`:
+To let other workstations and servers trust scripts signed with this certificate (especially under `AllSigned`), export the **public key only** (`.cer`) and deploy it to **Trusted Publishers** via Group Policy.
 
-1. The issuing CA certificate must be in **Local Computer → Trusted Root Certification Authorities** (and any intermediate CA in **Intermediate Certification Authorities**).
-2. The code signing certificate (public key only, `.cer`) should be deployed to **Local Computer → Trusted Publishers** (typically via Group Policy) to avoid interactive trust prompts.
+{: .warning }
+> Export only the public `.cer` file. Never export or distribute the private key (`.pfx`) via Group Policy.
+
+### Option A: Export with PowerShell
+
+Run in PowerShell on the machine holding the certificate (`Export-Certificate` exports the public certificate only):
+
+```powershell
+$ExportPath = "C:\Temp\CodeSigningCert.cer"
+
+$Cert = Get-ChildItem -Path Cert:\LocalMachine\My -CodeSigningCert |
+    Where-Object {
+        $_.Subject -like "*Code Signing*" -and
+        $_.HasPrivateKey -and
+        $_.NotAfter -gt (Get-Date)
+    } |
+    Sort-Object NotAfter -Descending |
+    Select-Object -First 1
+
+if ($Cert) {
+    Export-Certificate -Cert $Cert -FilePath $ExportPath -Type CERT
+} else {
+    Write-Error "No valid code signing certificate was found in Cert:\LocalMachine\My."
+}
+```
+
+### Option B: Export with `certlm.msc`
+
+1. Press `Win + R`, run `certlm.msc`, and navigate to **Personal → Certificates**.
+2. Right-click the code signing certificate and select **All Tasks → Export…**.
+3. Select **No, do not export the private key** and click **Next**.
+4. Select **DER encoded binary X.509 (.CER)** and click **Next**.
+5. Save the `.cer` file (for example, `C:\Temp\CodeSigningCert.cer`) and click **Finish**.
+
+### Deploy via Group Policy
+
+1. Open **Group Policy Management** (`gpmc.msc`) and edit a GPO linked to the target computer OU.
+2. Navigate to:
+   **Computer Configuration → Policies → Windows Settings → Security Settings → Public Key Policies → Trusted Publishers**
+3. Right-click **Trusted Publishers → Import…**, select the exported `.cer` file, and complete the wizard.
+4. Confirm the issuing CA is also trusted on target hosts (**Trusted Root Certification Authorities**, plus any intermediate CA in **Intermediate Certification Authorities**).
+5. On a target host, refresh policy and verify the certificate is installed:
+
+```powershell
+gpupdate /force
+Get-ChildItem -Path Cert:\LocalMachine\TrustedPublisher |
+    Select-Object Subject, Thumbprint, NotAfter
+```
