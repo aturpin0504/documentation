@@ -135,11 +135,19 @@ If the PV uses the entire disk:
 pvresize /dev/<disk>
 ```
 
-If the PV uses a partition, expand the partition first (for example, using `growpart` from `cloud-utils-growpart` when the partition is the last partition on the disk with contiguous free space after it), then reload the partition table and resize the PV:
+If the PV uses a partition, confirm the partition is the last one on the disk with unallocated space immediately after it (`parted /dev/<disk> unit s print free`), then split the PV path into the parent disk and trailing partition number (separated by a space) for `growpart`:
+
+| PV path (`pvs` / `lvs`) | Parent disk | Partition number | `growpart` command |
+|---|---|---|---|
+| `/dev/sda2` | `/dev/sda` | `2` | `growpart /dev/sda 2` |
+| `/dev/nvme0n1p3` | `/dev/nvme0n1` | `3` | `growpart /dev/nvme0n1 3` |
 
 ```bash
 # Install growpart from standard RHEL repositories if not already present
 dnf install cloud-utils-growpart
+
+# Confirm free space sits immediately after the target partition
+parted /dev/<disk> unit s print free
 
 # Dry run, then expand the partition (space between disk and partition number)
 growpart --dry-run /dev/<disk> <partition-number>
@@ -162,7 +170,7 @@ lvextend -l +100%FREE -r /dev/<vg-name>/<lv-name>
 df -h <mount-point>
 ```
 
-> `<disk>` is a parent disk, such as `sda`, `sdb`, or `vda`; `<disk-partition>` is the PV path, such as `/dev/sda2`.
+> `<disk>` is a parent disk name, such as `sda` or `sdb`; `<disk-partition>` is the partition name, such as `sda2` or `nvme0n1p3`.
 >
 > Expanding a VMDK does not provide new LVM space when the PV uses a partition. Expand the partition before `pvresize`.
 
