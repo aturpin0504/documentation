@@ -161,6 +161,33 @@ journalctl -u crond --since today
 {: .warning }
 > `/etc/cron.d/` jobs run with the privileges in the username field. Keep these files owned by `root` and not writable by group or other users.
 
+## Daily Automated `dnf` Updates
+
+To apply package updates automatically every day at **02:00**, create a root-owned `/etc/cron.d/` drop-in with output logged to `/var/log/dnf-daily-update.log`:
+
+```bash
+cat > /etc/cron.d/dnf-daily-update <<'EOF'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+0 2 * * * root /usr/bin/dnf update -y >> /var/log/dnf-daily-update.log 2>&1
+EOF
+
+chown root:root /etc/cron.d/dnf-daily-update
+chmod 0644 /etc/cron.d/dnf-daily-update
+restorecon -v /etc/cron.d/dnf-daily-update
+```
+
+If using root's user crontab (`crontab -e`) instead of `/etc/cron.d/`, omit the `root` username field:
+
+```cron
+0 2 * * * /usr/bin/dnf update -y >> /var/log/dnf-daily-update.log 2>&1
+```
+
+{: .warning }
+> - **Do not use on Satellite servers:** Red Hat Satellite requires `satellite-maintain` for updates rather than direct `dnf update -y` (see [Satellite Management]({{ '/rhel/quick-reference/satellite-management/' | relative_url }})).
+> - **Kernel updates require a reboot:** Automated `dnf update -y` installs new kernels without rebooting. Pair with a scheduled maintenance window or the conditional kernel reboot script in [Satellite Remote Execution Scripts]({{ '/rhel/satellite-remote-execution-scripts/' | relative_url }}#2-reboot-if-not-running-the-latest-kernel).
+
 ## Periodic Scripts and `run-parts`
 
 Periodic-directory scripts run through local periodic-job configuration, commonly `run-parts`. Create the script in the target directory (for example, `vi /etc/cron.daily/example-maintenance`):
