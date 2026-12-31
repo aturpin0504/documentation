@@ -114,6 +114,26 @@ rouser <snmpv3-user> priv -V solarwindsview
 {: .warning }
 > Remove or leave commented any `com2sec`, `rocommunity`, `rocommunity6`, or `rwcommunity` lines in `/etc/snmp/snmpd.conf` so SNMPv1 and SNMPv2c are disabled.
 
+### Optional: Allow View Access to All MIBs
+
+If you want the SNMPv3 `authPriv` user to have read-only access to **all** MIBs exposed by `snmpd` rather than only the scoped `solarwindsview` branches, replace the `view` and `rouser` lines in `/etc/snmp/snmpd.conf` using either method below (and restart `snmpd` if it is already running):
+
+- **Method 1 — Define an explicit root view (`.1`):**
+  ```ini
+  view   allmibs  included   .1
+  rouser <snmpv3-user> priv -V allmibs
+  ```
+  Using an explicit `view` makes it straightforward to add `excluded` directives for specific sensitive subtrees later.
+
+- **Method 2 — Omit the `-V` view restriction on `rouser`:**
+  ```ini
+  rouser <snmpv3-user> priv
+  ```
+  When `-V <view>` is omitted, `snmpd` defaults to allowing read-only access to the entire OID tree (`.1`) while still enforcing `authPriv` (`priv`).
+
+{: .note }
+> Exposing `.1` grants read access to every MIB branch `snmpd` has loaded (such as process lists, installed packages, and network connection tables) and can make full `snmpwalk` queries heavier than scoped views.
+
 Verify file ownership and permissions:
 
 ```bash
