@@ -3,6 +3,7 @@ layout: default
 title: Satellite Remote Execution
 parent: RHEL
 nav_order: 6
+has_children: true
 permalink: /rhel/satellite-remote-execution/
 ---
 
@@ -272,11 +273,48 @@ chmod +x /root/setup-satellite-rex.sh
 rm /root/setup-satellite-rex.sh
 ```
 
-## Configure Satellite Host Parameters
+## Configure Satellite Remote Execution Settings and Parameters
+
+Satellite resolves Remote Execution settings from global defaults (**Administer > Settings > Remote Execution**) first, and applies per-host **Parameters** to override those defaults for exceptions such as non-domain-joined hosts or `satserv` key-based hosts.
+
+### Domain-Joined Hosts (Global Satellite Settings)
+
+When the majority of managed RHEL hosts are domain-joined and use `sudo` for privilege escalation, configure the domain account globally:
+
+1. In Satellite, navigate to **Administer > Settings > Remote Execution**.
+2. Configure the following settings:
+
+| Setting | Value |
+|---|---|
+| **SSH User** | `<allowed-domain-user>@<domain.fqdn>` |
+| **SSH User password** | Domain user's password |
+| **Effective user method** | `sudo` |
+| **Effective user password** | Domain user's password |
+
+### Non-Domain-Joined Hosts (Per-Host Parameter Overrides)
+
+For standalone hosts that are not joined to Active Directory, override the global credentials per host:
 
 1. Navigate to **Hosts > All Hosts > [target host] > Edit**.
-2. Click the **Parameters** tab.
-3. Click **Add Parameter** and add each parameter:
+2. Open the **Parameters** tab and click **Add Parameter** for each entry below:
+
+| Parameter Name | Type | Hidden Value | Value |
+|---|---|---|---|
+| `remote_execution_ssh_user` | `string` | No | Local SSH username |
+| `remote_execution_ssh_password` | `string` | **Yes** | Local account SSH password |
+| `remote_execution_effective_user_password` | `string` | **Yes** | Local account `sudo` password |
+
+3. Click **Submit** to save.
+
+{: .warning }
+> Check **Hidden Value** on `remote_execution_ssh_password` and `remote_execution_effective_user_password` so passwords are masked in the Satellite UI.
+
+### Key-Based Service Account (`satserv`) Host Parameters
+
+For hosts configured with the passwordless `satserv` SSH-key workflow above:
+
+1. Navigate to **Hosts > All Hosts > [target host] > Edit > Parameters**.
+2. Add the following parameters (no global password settings are required):
 
 | Parameter Name | Value |
 |---|---|
@@ -284,10 +322,23 @@ rm /root/setup-satellite-rex.sh
 | `remote_execution_effective_user` | `root` |
 | `remote_execution_working_dir` | `/var/satellite` |
 
-4. Click **Submit** to save the host parameters.
+### Set the Remote Execution Working Directory via Hammer
 
-{: .note }
-> No global Satellite settings are required; passwordless `sudo` eliminates the need to store a `satserv` password in Satellite.
+On the Satellite server, use `hammer` to assign the custom working directory (`/var/satellite`) per host:
+
+```bash
+hammer host set-parameter \
+  --host <host.domain.fqdn> \
+  --name remote_execution_working_dir \
+  --parameter-type string \
+  --value /var/satellite
+```
+
+Verify the parameter on a host:
+
+```bash
+hammer host info --name <host.domain.fqdn>
+```
 
 ## Security Considerations
 
