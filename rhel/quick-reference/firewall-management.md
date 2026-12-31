@@ -168,15 +168,39 @@ firewall-cmd --get-active-zones
 {: .warning }
 > Activating a changed connection profile can interrupt SSH. Use console access or retain another administrative session while changing interface-zone assignments.
 
-## ICMP Exceptions in the `drop` Zone
+## Zone Targets
 
-The `drop` zone drops unmatched traffic, including ICMP. Use ICMP block inversion to allow selected ICMP types:
+A zone's **target** defines how `firewalld` handles incoming traffic that does not match an explicit allow rule (service, port, source, or rich rule).
+
+| Target | Unmatched TCP/UDP | ICMP (`ping`, etc.) | Built-in zone examples |
+|---|---|---|---|
+| `default` | Rejected (`icmp-host-prohibited` / `icmp6-adm-prohibited`) | **Allowed** by default unless blocked | `public`, `internal`, `work`, `home`, `dmz`, `external` |
+| `ACCEPT` | Accepted | **Allowed** | `trusted` |
+| `%%REJECT%%` | Rejected (`icmp-host-prohibited` / `icmp6-adm-prohibited`) | **Blocked (rejected)** — `ping` fails immediately with *Host Prohibited* | `block` |
+| `DROP` | Silently dropped (no reply) | **Blocked (dropped)** — `ping` times out with no reply | `drop` |
+
+```bash
+# Inspect a zone's current target
+firewall-cmd --permanent --zone=<zone> --get-target
+
+# Change a zone's target (permanent) and reload
+firewall-cmd --permanent --zone=<zone> --set-target=%%REJECT%%
+firewall-cmd --reload
+```
+
+{: .note }
+> - **`%%REJECT%%` syntax:** The percent signs are required—`firewalld` rejects `--set-target=REJECT` with `INVALID_TARGET`. `%%REJECT%%` is a literal placeholder that expands to `icmp-host-prohibited` (IPv4) and `icmp6-adm-prohibited` (IPv6).
+> - **`default` vs. `%%REJECT%%` vs. `DROP` for ICMP:** Both `default` and `%%REJECT%%` reject unmatched TCP/UDP traffic, but `default` **allows** ICMP while `%%REJECT%%` and `DROP` both **block** it (`%%REJECT%%` actively refuses it; `DROP` silently discards it). If a host requires `ping` or ICMP monitoring (such as SolarWinds) in a zone using `DROP` or `%%REJECT%%`, add an explicit ICMP exception below.
+
+## ICMP Exceptions in `DROP` and `%%REJECT%%` Zones
+
+Zones with a `DROP` or `%%REJECT%%` target (such as `drop`, `block`, or hardened `public` zones) block unmatched traffic, including ICMP. Use ICMP block inversion to allow selected ICMP types (replace `drop` with your active zone if different):
 
 ```bash
 # Inspect ICMP type definition
 firewall-cmd --info-icmptype=echo-request
 
-# Invert ICMP blocking and allow echo-request in the drop zone
+# Invert ICMP blocking and allow echo-request in the target zone
 firewall-cmd --permanent --zone=drop --add-icmp-block-inversion
 firewall-cmd --permanent --zone=drop --add-icmp-block=echo-request
 firewall-cmd --reload
@@ -189,7 +213,7 @@ firewall-cmd --zone=drop --list-icmp-blocks
 Allow all ICMP for a protocol:
 
 ```bash
-# Allow ICMP and IPv6-ICMP protocols in the drop zone
+# Allow ICMP and IPv6-ICMP protocols in the target zone
 firewall-cmd --permanent --zone=drop --add-protocol=icmp
 firewall-cmd --permanent --zone=drop --add-protocol=ipv6-icmp
 firewall-cmd --reload
