@@ -23,8 +23,26 @@ Generate the key pair directly on a secure RHEL server rather than on a local cl
 | Step | Action | Details |
 |---|---|---|
 | **1** | Connect to Server | SSH into an existing RHEL server where you have authorization to generate keys. |
-| **2** | Generate Key | Run `OPENSSL_CONF=/etc/pki/tls/openssl-fips.cnf ssh-keygen -t rsa -b 4096 -m PEM -f <key_filename> -C "<service_account>@<scanner_hostname>"`. |
+| **2** | Generate Key | Run `ssh-keygen -t rsa -b 4096 -f <key_filename> -C "<service_account>@<scanner_hostname>"`. |
 | **3** | Set Passphrase | When prompted, **specify a secure passphrase** to satisfy the two-factor authentication (2FA) requirement for service accounts. |
+
+### FIPS-Compliant PEM Alternative
+
+Modern Tenable Nessus supports the default OpenSSH key format produced above, which encrypts the private key natively under FIPS without overriding `OPENSSL_CONF`.
+
+If an older Nessus scanner specifically requires a **PEM** private key, generate a FIPS-compliant **PKCS#8 PEM** key with `openssl` (AES-256-CBC with SHA-256 PBES2) and derive the public key from it:
+
+```bash
+# Generate an encrypted 4096-bit RSA PKCS#8 PEM private key (prompts for passphrase)
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -aes-256-cbc -out <key_filename>
+chmod 600 <key_filename>
+
+# Derive the OpenSSH public key
+ssh-keygen -y -f <key_filename> > <key_filename>.pub
+```
+
+{: .note }
+> **Why `-m PEM` is avoided:** Passing `-m PEM` with a passphrase to `ssh-keygen` uses legacy MD5-based PEM encryption, which FIPS mode blocks. Working around that with `OPENSSL_CONF=/etc/pki/tls/openssl-fips.cnf ssh-keygen ... -m PEM` bypasses `/etc/pki/tls/openssl.cnf` (and FIPS enforcement) if that file is absent, so prefer the default OpenSSH format or `openssl genpkey` above.
 
 ## Export Keys via SFTP
 
